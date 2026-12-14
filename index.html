@@ -390,6 +390,30 @@ body:has(#geoDialog[open]){overflow:hidden}
 .sheet td:last-child,.sheet .product{max-width:none}
 .trend .legend span:last-child{display:inline-block}
 }
+
+#cover .top .brief strong{font-weight:620;color:#ffe1b4;white-space:nowrap}
+#cover .top .brief{max-width:955px}
+#review{white-space:nowrap}
+.netCalc{padding:14px 1px 0}
+.netHeading{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}
+.netHeading h4{font-size:1rem;margin:0;color:#102e54;letter-spacing:.01em}
+.netHeading span,.netCalc p{color:#536984;font-size:.82rem}
+.netCalc table{font-variant-numeric:tabular-nums;overflow:hidden;border:1px solid #dfebf6;border-radius:9px}
+.netCalc th,.netCalc td{position:static;text-align:center;padding:8px 6px;white-space:nowrap}
+.netCalc th:first-child{text-align:left;padding-left:12px}
+.netCalc tbody th{font-weight:500;background:white;color:#24405e}
+.netCalc .calc{font-weight:500;color:#324f72}
+.calc b{display:inline-block;min-width:40px;padding:1px 4px;border-radius:5px;background:#fff0d5;color:#925600;font-weight:720}
+.netCalc p{margin:9px 0 0;line-height:1.6}
+.netCalc p:first-of-type{color:#173c64;font-size:.87rem}
+.netCalc p:last-child{border-bottom:1px solid var(--line);padding-bottom:10px}
+@media(max-width:670px){
+ .netCalc td,.netCalc th{font-size:.755rem;padding:7px 2px}
+ .netCalc th:first-child{padding-left:5px;white-space:normal}
+ .netCalc .calc b{min-width:27px;padding:1px 3px}
+ .netCalc p,.netCalc p:first-of-type{font-size:.795rem}
+ .netHeading h4{font-size:.9rem}
+}
 </style>
 </head>
 <body>
@@ -707,21 +731,28 @@ function segment(title,items,base,fn){
  return '<article class="card"><h2>'+title+'</h2><div class="segments">'+links.map(([txt,n,col,h])=>'<i title="'+txt+' '+n+' 家" style="flex:'+n+';background:'+col+'" onclick="'+h+'"></i>').join('')+'</div><div class="partlist">'+links.map(([txt,n,col,h])=>'<button onclick="'+h+'"><i style="background:'+col+'"></i>'+txt+' <b>'+num(n)+'</b> '+pct(n,base)+'</button>').join('')+'</div></article>'
 }
 function doCat(n){category=categories[n]||'';find='';home();sync();$('compare').scrollIntoView({behavior:'instant'})}
-const recent=events.filter(r=>r[6]>=2025&&(r[1]==='开店'||r[1]==='闭店'));
+const recent=events.filter(r=>(r[6]===2025||r[6]===2026)&&(r[1]==='开店'||r[1]==='闭店'));
 const recentTab=[['全部',recent],['2025 新开',recent.filter(r=>r[6]===2025&&r[1]==='开店')],['2025 关闭',recent.filter(r=>r[6]===2025&&r[1]==='闭店')],['2026 新开',recent.filter(r=>r[6]===2026&&r[1]==='开店')],['2026 关闭',recent.filter(r=>r[6]===2026&&r[1]==='闭店')]];
 function showRecent(i=0){
  const rows=recentTab[i][1],dlg=$('geoDialog');
  $('geoStoreTitle').textContent='开闭店记录　2025.01 – 2026.12.14';
- $('geoStoreList').innerHTML='<div id="historyTabs">'+recentTab.map(([l,items],j)=>'<button class="minor" aria-pressed="'+(i===j)+'" onclick="showRecent('+j+')">'+l+' '+items.length+'</button>').join('')+'</div>'+rows.map(r=>'<div class="smallStore"><div><strong>'+esc(r[0])+'</strong><span>'+esc(r[7])+' <b class="'+(r[1]==='开店'?'teal':'coral')+'">'+r[1]+'</b></span></div><div>'+esc(r[3])+'<small>'+esc(r[8])+'</small></div><div>'+anchor(r[9],'来源')+anchor(r[10],'补充')+'</div></div>').join('');
+ $('geoStoreList').innerHTML=netDetail()+'<div id="historyTabs">'+recentTab.map(([l,items],j)=>'<button class="minor" aria-pressed="'+(i===j)+'" onclick="showRecent('+j+')">'+l+' '+items.length+'</button>').join('')+'</div>'+rows.map(r=>'<div class="smallStore"><div><strong>'+esc(r[0])+'</strong><span>'+esc(r[7])+' <b class="'+(r[1]==='开店'?'teal':'coral')+'">'+r[1]+'</b></span></div><div>'+esc(r[3])+'<small>'+esc(r[8])+'</small></div><div>'+anchor(r[9],'来源')+anchor(r[10],'补充')+'</div></div>').join('');
  if(!dlg.open)dlg.showModal();
  $('geoStoreList').scrollTop=0;
  if(i)document.querySelector('#historyTabs [aria-pressed=true]').focus({preventScroll:true});
 }
+const annual=[yearStats(recent,2025),yearStats(recent,2026)];
+const netText=x=>x===0?'净变动为零':(x>0?'净增 ':'净减 ')+Math.abs(x)+' 家';
+function netDetail(){
+ const [a,b]=annual;
+ const rows=annual.map(({y,op,cl,net})=>'<tr><th scope="row">'+(y===2025?'2025 年全年':'2026 年至 12 月 14 日')+'</th><td class="teal">'+op+'</td><td class="coral">'+cl+'</td><td class="calc">'+op+' − '+cl+' = <b>'+signed(net).replace('-','−')+'</b></td></tr>').join('');
+ return '<section class="netCalc"><div class="netHeading"><h4>门店净变动 = 新开 − 关闭</h4><span>单位　家</span></div><table aria-label="开闭店与净变动计算"><thead><tr><th>统计期</th><th>新开</th><th>关闭</th><th>净变动</th></tr></thead><tbody>'+rows+'</tbody></table><p>两期净变动相差 <strong>'+(b.net-a.net)+' 家</strong>，其中闭店少 '+(a.cl-b.cl)+' 家，新开多 '+(b.op-a.op)+' 家。2026 年为年内数据，与 2025 年全年的差额仅作描述性比较，不能据此计算同比增速。</p><p>统计 '+BR.length+' 个样本品牌可查的 '+recent.length+' 条开闭店记录。同一商场同一品牌只计 1 家，剔除场内增店、局部撤柜、重装及场内迁址。公开记录可能不完整，净变动与官网两期门店存量之差可能存在差异。</p></section>';
+}
 function overviewText(){
- const a=yearStats(recent,2025),b=yearStats(recent,2026),op=match(recent,1,'开店'),cl=match(recent,1,'闭店');
- const n=op.filter(r=>['长春万象城','武汉SKP','北京三里屯太古里'].includes(r[3])).length;
- const c=cl.filter(r=>r[2]==='上海'||r[2]==='北京').length;
- return '<h2>净关店数由 '+(-a.net)+' 家降至 '+(-b.net)+' 家，近半新店集中在三座商场</h2><p>据公开记录，2025 年样本品牌新开 '+a.op+' 家、关闭 '+a.cl+' 家。2026 年截至 12 月 14 日，新开 '+b.op+' 家、关闭 '+b.cl+' 家。两年间，长春万象城、武汉 SKP 和北京三里屯太古里合计新开 '+n+' 家，占新店的 '+pct(n,op.length)+'。上海和北京合计关闭 '+c+' 家，占闭店的 '+pct(c,cl.length)+'。<button id="review" onclick="showRecent()">查看明细 ↗</button></p>';
+ const [a,b]=annual,op=match(recent,1,'开店'),cl=match(recent,1,'闭店');
+ const [cc,wh,sl]=['长春万象城','武汉SKP','北京三里屯太古里'].map(x=>match(op,3,x).length);
+ const bj=match(op,2,'北京').length,delta=bj-match(cl,2,'北京').length;
+ return '<h2>样本品牌开闭店趋于平衡，新增门店集中于少数核心项目</h2><p>据 '+BR.length+' 个样本品牌的公开记录，2025 年全年新开 '+a.op+' 家、关闭 '+a.cl+' 家，<strong>'+netText(a.net)+'</strong>。2026 年初至 12 月 14 日，新开 '+b.op+' 家、关闭 '+b.cl+' 家，<strong>'+netText(b.net)+'</strong>。2025 年以来，长春万象城、武汉 SKP 和北京三里屯太古里合计吸纳 '+(cc+wh+sl)+' 家新店，占样本新开门店的 <strong>'+pct(cc+wh+sl,op.length)+'</strong>。同城项目分化在北京尤为明显，样本品牌在京'+netText(delta)+'，全市 '+bj+' 家新店中有 '+sl+' 家落户三里屯太古里。<button id="review" onclick="showRecent()">查看测算与明细 ↗</button></p>';
 }
 function home(){
  const cs=classify(here,2),g=classify(shops,4);
