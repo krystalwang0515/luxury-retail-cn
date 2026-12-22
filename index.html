@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>中国内地奢侈品牌门店研究</title>
-<meta name="description" content="79 个奢侈品牌、73 座城市，按品牌、城市和商场集团查询在列门店、年度开闭店和来源。"><meta name="theme-color" content="#10243e"><meta name="robots" content="noindex, noarchive"><style>
+<meta name="description" content="79 个奢侈品牌、73 座城市，按品牌、城市、商场集团和渠道查询在列门店、年度开闭店和来源。"><meta name="theme-color" content="#10243e"><meta name="robots" content="noindex, noarchive"><style>
 :root{--ink:#122947;--muted:#566b85;--bg:#f1f4f9;--line:#dfe6f0;--blue:#2461d7;--violet:#7045ca;--teal:#00887c;--coral:#df5063;--gold:#b36a00}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -430,6 +430,115 @@ body:has(#geoDialog[open]){overflow:hidden}
 .sgInfo .cityName{background:transparent;color:var(--ink);padding:0;border:0;border-radius:0}
 .sgInfo .cityName>div{color:#183b66;font-size:16px;font-weight:600}.sgInfo .cityName strong{color:var(--blue);font-size:32px;margin-right:4px}
 .sgCard h2{line-height:1.45}.sgInfo p{max-width:45em}.sgInfo .cityName strong{vertical-align:baseline}.sgFocus .sgInfo{padding-right:8px}
+
+#otherMetric{text-align:left;min-width:0}
+#otherMetric div{white-space:nowrap}
+#otherMetric svg,#venueBox svg{width:16px;height:16px;flex:none;margin:0}
+#venueBox .venueTabs svg{width:19px;height:19px}
+#otherMetric div,#venueToggle,.venueTabs button,.venueTitle,.venueCount{display:flex;align-items:center;gap:6px}
+#otherMetric svg,#venueToggle,.venueTabs svg,.venueCount,.venueBrands b,.venueTitle svg{color:var(--blue)}
+#otherMetric:hover div,#otherMetric[aria-expanded=true] div{color:var(--blue)}
+#otherMetric[aria-expanded=true] svg,#venueToggle[aria-expanded=true] svg,.venueRow[open] .venueTitle svg{transform:rotate(180deg)}
+#venueBox{border-top:1px solid var(--line);scroll-margin-top:12px}
+.venueBar{background:#f8fafd;display:flex;align-items:center;gap:20px;padding:10px 24px}
+.venueBar h2{font-size:.96rem;white-space:nowrap}
+.venueTabs{display:flex;align-items:center;gap:6px}
+.venueTabs button,#venueToggle{padding:8px 13px;font-size:.9rem;line-height:1.5;border-radius:7px;white-space:nowrap}
+.venueTabs button{gap:9px}
+.venueTabs b{font-size:1rem}
+.venueTabs small{font-size:.875rem;color:var(--muted);border-left:1px solid #cfd9e9;padding-left:10px}
+.venueTabs button:hover,#venueToggle:hover{background:#e8effc}
+.venueTabs button[aria-pressed=true]{background:#1e4d9c;color:white}
+.venueTabs button[aria-pressed=true] svg,.venueTabs button[aria-pressed=true] small{color:#f0f6ff;border-color:#ffffff55}
+#venueToggle{margin-left:auto;padding-inline:6px;font-weight:600}
+#venuePanel{border-top:1px solid var(--line);padding:18px 24px 10px}
+.venueFilters,.venueInfo{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.venueFilters select,.venueFilters input,.venueFilters .minor{height:40px;min-width:0;font-size:.9rem}
+.venueFilters select{font-weight:500;color:var(--ink)}
+#venueName{width:min(260px,29%)}
+#venueTerm{width:clamp(224px,24%,310px)}
+#venueExport{margin-left:auto;font-weight:600;color:var(--blue);border-color:#b5c9eb}
+#venueExport:disabled{opacity:.45;cursor:default}
+.venueInfo{justify-content:space-between;gap:4px 10px;font-size:.875rem;color:var(--muted);margin:14px 0 12px}
+#venueStats{color:var(--ink);font-size:.95rem}
+#venueList{max-height:min(62vh,630px);margin-inline:-8px}
+.venueGrid{display:grid;grid-template-columns: minmax(188px,22%) 6% minmax(84px,10%) minmax(92px,11%) minmax(0,1fr);gap:14px;align-items:center;padding:12px 10px}
+.venueHead{position:sticky;top:0;background:#edf2f9;padding-block:8px;font-size:.875rem;color:#425979;z-index:1}
+.venueRow{border-bottom:1px solid #e3e9f2}
+.venueRow:last-child{border-bottom:none}
+.venueRow summary{list-style:none;cursor:pointer;font-size:.94rem}
+.venueRow summary::-webkit-details-marker{display:none}
+.venueRow summary:hover,.venueRow[open] summary{background:#f0f6ff}
+.venueRow summary:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.venueTitle,.venueCount{font-weight:600}
+.venueTitle svg{flex:none}
+.venueTown,.venueType{color:var(--muted);font-size:.875rem}
+.venueCount{justify-content:space-between;gap:8px;white-space:nowrap}
+.venueCount i{height:7px;display:block;border-radius:6px;background:var(--blue)}
+.venueCount>i{background:#e6eef8;flex:1}
+.venueBrands{line-height:1.8;color:#334e6c}
+.venueBrands span{display:inline-block}
+.venueStores{padding:0 18px 0 32px;background:#f7faff}
+.venueStore{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:24px;align-items:center;padding:9px 0;font-size:.9rem}
+.venueStore+.venueStore{border-top:1px solid #e2e9f5}
+.venueStore span{color:var(--muted);margin-left:6px}
+.venueStore a{white-space:nowrap}
+@media(max-width:1160px){
+ .venueBar{gap:10px;padding:9px 14px}
+ .venueTabs button{padding:8px;gap:6px}
+ .venueTabs small{padding-left:6px}
+ .venueTabs{gap:2px}
+}
+@media(max-width:1050px){
+ .venueTabs small{display:none}
+ .venueGrid{gap:9px}
+ #venuePanel{padding:14px}
+}
+@media(max-width:880px){
+ .venueBar{display:grid;grid-template-columns:1fr auto;gap:2px;padding:4px 14px 10px}
+ .venueTabs{grid-area:2/1/3/3;justify-content:space-between}
+ .venueTabs button{justify-content:center;flex:1}
+ .venueFilters{display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,2fr) auto auto;gap:8px}
+ #venueName{grid-column:2/5;width:100%}
+ #venueTerm{grid-column:1/3;width:100%}
+ .venueCount>i{display:none}
+ .venueGrid{grid-template-columns:minmax(156px,25%) 44px 74px 48px minmax(0,1fr)}
+}
+@media(max-width:670px){
+ #otherMetric div{gap:2px}
+ .venueTabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ .venueTabs button{border:1px solid #dbe4f1;padding:7px 3px;background:white;gap:5px;font-size:.875rem}
+ .venueTabs b{font-size:.9375rem}
+ #venueBox .venueTabs svg{height:17px;width:17px}
+ .venueFilters{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
+ #venueName{grid-column:auto}
+ #venueTerm{grid-column:1/-1;grid-row:2}
+ #venueExport{width:100%}
+ .venueFilters select,.venueFilters input{font-size:1rem;padding-left:8px;text-overflow:ellipsis}
+ .venueFilters select{padding-right:28px;background-position:right 8px center}
+ .venueInfo{margin:10px 0 6px;line-height:1.5}
+ #venueStats{font-size:.875rem}
+ #venueList{max-height:63vh;scrollbar-gutter:auto}
+ .venueHead{display:none}
+ .venueRow summary{grid-template-columns:auto 1fr auto;gap:4px 12px;padding:10px 8px}
+ .venueRow:first-of-type{border-top:1px solid var(--line)}
+ .venueTitle{grid-column:1/3;font-size:.98rem}
+ .venueCount{grid-row:1;grid-column:3}
+ .venueBrands{grid-column:1/-1;font-size:.875rem;line-height:1.65}
+ .venueStores{padding:0 8px}
+ .venueStore{gap:4px 8px;font-size:.875rem}
+ .venueStore span{display:block;margin:0;overflow-wrap:anywhere}
+}
+@media print{
+ #venueList{overflow:visible;max-height:none}
+ #venueToggle,.venueFilters,.venueInfo span{display:none}
+ .venueHead{position:static}
+ .venueRow{break-inside:avoid}
+ .venueBar{display:flex}
+ .venueTabs button{padding:5px}
+ #cover{overflow:visible}
+}
+
 </style></head>
 <body>
 <header><div class="wrap"><div class="title"><svg viewBox="0 0 45 48" fill="none" stroke="#ffd097" stroke-width="2"><path d="M2 43V17L23 4V43H2ZM23 13L43 25V43H23M9 43V21L16 17V43M30 43V25L36 29V43"/></svg><div><h1>中国内地奢侈品牌门店</h1><p>商业地产研究　/　2026 年 12 月 21 日更新</p></div></div><nav aria-label="切换视图"><button id="homeView" onclick="toView(2)">全国概览</button><button id="brandView" onclick="toView(0)">品牌看板</button><button id="crossView" onclick="toView(1)">城市与集团</button></nav><div id="actions"><button id="print" onclick="window.print()">打印</button><button id="share" onclick="shareLink()">复制链接</button></div></div></header>
@@ -813,19 +922,127 @@ function overviewText(){
  const sh=match(here,2,'上海').length,be=match(here,2,'北京').length;
  return '<h2>上海、北京合计占在列门店的 '+pct(sh+be,here.length)+'</h2><p>79 个品牌中，2025 年可查新开 '+a.op+' 家、关闭 '+a.cl+' 家，<strong>'+netText(a.net)+'</strong>。2026 年内可查新开 '+b.op+' 家、关闭 '+b.cl+' 家，<strong>'+netText(b.net)+'</strong>。两期内长春万象城、武汉 SKP 和北京三里屯太古里合计录得 '+(cc+wh+sl)+' 家新店，占已披露新开的 '+pct(cc+wh+sl,op.length)+'。<button id="xianMixc" onclick="showXianMixc()">西安万象城 '+mixcStores.length+' 家</button> <button id="review" onclick="showRecent()">开闭店测算 ↗</button> <button id="dispute" onclick="showDiff()">门店核查依据 ↗</button></p>';
 }
+const brandShortcuts={'路易威登':'lv','圣罗兰':'ysl','葆蝶家':'bv','迪奥':'cd','杜嘉班纳':'dg d&g','乔治阿玛尼':'ga','诺悠翩雅':'lp','海瑞温斯顿':'hw','梵克雅宝':'vca','爱彼':'ap','百达翡丽':'pp','理查米尔':'rm','江诗丹顿':'vc','积家':'jlc','亚历山大·麦昆':'麦昆 mcqueen amq','周仰杰':'jc','梅森马吉拉':'马吉拉 mm','汤姆·福特':'tf','罗杰·维维亚':'rv','克里斯提·鲁布托':'cl 红底鞋','汤姆·布朗':'tb','老铺黄金':'老铺'};
+// Other channels use individual store records, including same-brand airport branches.
+const channelRows = here.filter(r => D.map[r[3]]?.[4] !== 1);
+const channelLabels = {all:'全部', airport:'机场', hotel:'酒店', street:'街铺或地址'};
+const channelSets = Object.fromEntries(Object.entries(channelLabels).map(([key,label]) =>
+ [key,key === 'all' ? channelRows : match(channelRows,5,label)]));
+let channelKey = '', venueCity = '', venueName = '', venueTerm = '', venueResults = [];
+const venueNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\s\u0300-\u036f·.。&'’-]/g,'');
+const venueNames = (rows,k) => [...new Set(rows.map(r=>r[k]))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+const placeCount = (key,n) => n + ({airport:' 座机场',hotel:' 家酒店',street:' 处地址'}[key] || ' 个地点');
+const foldIcon = '<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 5 5 5-5"/></svg>';
+function channelMetric(){
+ return '<button type="button" class="metric" id="otherMetric" onclick="pickChannel(channelKey?\'\':\'all\')" aria-controls="venuePanel" aria-expanded="false"><div>其他渠道 '+foldIcon+'</div><b>'+num(channelRows.length)+'<span>家</span></b></button>';
+}
+function channelStrip(){
+ const icons = {
+  airport:'M2 14l8-4V5c0-3 1-4 2-4s2 1 2 4v5l8 4v2l-8-2v5l3 2v1l-5-1-5 1v-1l3-2v-5l-8 2z',
+  hotel:'M2 21h20M5 21V3h14v18M10 21v-5h4v5M9 7h1m4 0h1m-6 4h1m4 0h1',
+  street:'M3 10l2-7h14l2 7M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M4 13v8h16v-8M10 21v-5h4v5'
+ };
+ const items = Object.entries(channelLabels).map(([key,label])=>{
+  const rows=channelSets[key], icon=icons[key]?'<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[key]+'"/></svg>':'';
+  const places=key==='all'?'':'<small>'+placeCount(key,count(rows,3))+'</small>';
+  return '<button type="button" data-channel="'+key+'" aria-pressed="false" aria-controls="venuePanel" onclick="pickChannel(this.dataset.channel)">'+icon+'<span>'+label+' <b>'+rows.length+'</b> 家</span>'+places+'</button>';
+ }).join('');
+ return '<section id="venueBox" aria-labelledby="venueTitle"><div class="venueBar"><h2 id="venueTitle">其他渠道明细</h2><div class="venueTabs" role="group" aria-label="按渠道筛选">'+items+'</div>'+
+ '<button id="venueToggle" aria-controls="venuePanel" aria-expanded="false" onclick="pickChannel(channelKey?\'\':\'all\')"><span>展开</span>'+foldIcon+'</button></div>'+
+ '<div id="venuePanel" hidden><div class="venueFilters">'+
+ '<select id="venueCity" aria-label="筛选渠道城市" onchange="venueCity=this.value;venueName=\'\';updateVenues()"></select>'+
+ '<select id="venueName" aria-label="筛选具体地点" onchange="venueName=this.value;updateVenues()"></select>'+
+ '<input type="search" id="venueTerm" placeholder="搜索地点、品牌或航站楼" aria-label="搜索城市、地点、品牌或航站楼" oninput="venueTerm=this.value;updateVenues()">'+
+ '<button class="minor" onclick="resetVenues()">重置筛选</button><button class="minor" id="venueExport" onclick="exportVenues()">导出明细</button></div>'+
+ '<div class="venueInfo"><strong role="status" id="venueStats"></strong><span>按独立门店计数，同品牌多店标注家数。点击地点查看门店及来源。</span></div>'+
+ '<div id="venueList" class="scrollset" tabindex="0" aria-label="各地点门店与品牌"></div></div></section>';
+}
+function setChannelUI(){
+ const open=!!channelKey;
+ $('venuePanel').hidden=!open;
+ for(const el of document.querySelectorAll('[data-channel]'))el.setAttribute('aria-pressed',el.dataset.channel===channelKey);
+ for(const id of ['venueToggle','otherMetric'])$(id).setAttribute('aria-expanded',open);
+ $('venueToggle').querySelector('span').textContent=open?'收起':'展开';
+ if(open)updateVenues(false);
+}
+function pickChannel(key){
+ if(channelKey!==key)venueCity=venueName=venueTerm='';
+ channelKey=key;
+ setChannelUI();
+ sync();
+ if(key && ($('venueBox').getBoundingClientRect().top>innerHeight*.24 || $('venueBox').getBoundingClientRect().top<0))
+  $('venueBox').scrollIntoView({block:'start',behavior:'instant'});
+}
+function resetVenues(){
+ venueCity=venueName=venueTerm='';
+ updateVenues();
+}
+function venueOptions(id,labels,placeholder,current){
+ const sel=$(id), value=labels.includes(current)?current:'';
+ const html=opt('',placeholder,!value)+labels.map(v=>opt(v,v,v===value)).join('');
+ if(sel.dataset.options!==html){sel.innerHTML=html;sel.dataset.options=html}
+ return value;
+}
+function updateVenues(save=true){
+ const channel=channelSets[channelKey];
+ if(!channel)return;
+ venueCity=venueOptions('venueCity',venueNames(channel,2),'全部城市',venueCity);
+ const local=match(channel,2,venueCity);
+ venueName=venueOptions('venueName',venueNames(local,3),({airport:'全部机场',hotel:'全部酒店',street:'全部地址'}[channelKey]||'全部地点'),venueName);
+ if($('venueTerm').value!==venueTerm)$('venueTerm').value=venueTerm;
+ const terms=venueTerm.trim().split(/\s+/).map(venueNorm).filter(Boolean);
+ const filtered=match(local,3,venueName).filter(r=>{
+ const fields=[r[2],r[3],r[5],r[0],r[12],r[14]].map(venueNorm);
+  const shortcuts=(brandShortcuts[r[0]]||'').split(' ').map(venueNorm);
+  return terms.every(t=>shortcuts.includes(t)||fields.some(f=>f.includes(t)));
+ });
+ const groups=new Map();
+ for(const r of filtered){
+  const key=JSON.stringify([r[5],r[2],r[3]]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(r);
+ }
+ const places=[...groups.values()].sort((a,b)=>b.length-a.length||a[0][3].localeCompare(b[0][3],'zh-CN'));
+ venueResults=places.flat();
+ const label=channelKey==='all'?'其他渠道':channelLabels[channelKey];
+ $('venueStats').textContent=label+' · '+filtered.length+' 家门店  /  '+placeCount(channelKey,places.length)+'  /  '+count(filtered,0)+' 个品牌';
+ $('venueExport').disabled=!filtered.length;
+ const list=$('venueList');
+ list.innerHTML=places.length?'<div class="venueGrid venueHead" aria-hidden="true"><span>地点</span><span>城市</span><span>渠道</span><span>门店数</span><span>入驻品牌</span></div>'+
+  places.map(rows=>venueRow(rows,places[0].length)).join(''):'<div class="empty">没有符合条件的门店。<br><button class="minor" onclick="resetVenues()">清空筛选</button></div>';
+ list.scrollTop=0;
+ if(save)sync();
+}
+function venueRow(rows,max){
+ const [, ,town,name,,kind]=rows[0];
+ const brands=classify(rows,0).map(([cn,n])=>'<span>'+esc(cn)+(n>1?'<b> ×'+n+'</b>':'')+'</span>').join('、');
+ const stores=rows.map(r=>'<div class="venueStore"><div><b>'+esc(r[0])+'</b> <span lang="en">'+esc(r[12])+'</span></div>'+
+  '<div>'+esc(r[14]||'')+'</div><div>'+anchor(r[9],'门店来源')+(r[10]?' '+anchor(r[10],'补充来源'):'')+'</div></div>').join('');
+ return '<details class="venueRow"><summary class="venueGrid"><span class="venueTitle">'+foldIcon+esc(name)+'</span>'+
+  '<span class="venueTown">'+esc(town)+'</span><span class="venueType">'+esc(kind)+'</span>'+
+  '<span class="venueCount"><i aria-hidden="true"><i style="width:'+100*rows.length/max+'%"></i></i>'+rows.length+' 家</span>'+
+  '<span class="venueBrands">'+brands+'</span></summary><div class="venueStores">'+stores+'</div></details>';
+}
+function exportVenues(){
+ if(!venueResults.length)return;
+ const columns=['渠道','城市','地点','品牌中文名','品牌英文名','航站楼','门店来源','补充来源'];
+ saveCSV([columns,...venueResults.map(r=>[r[5],r[2],r[3],r[0],r[12],r[14],r[9],r[10]])],
+  [venueCity||'全国',channelKey==='all'?'其他渠道':channelLabels[channelKey],venueName,'门店明细'].filter(Boolean).join('_')+'.csv');
+}
+
 function home(){
  const cs=classify(here,2),g=classify(shops,4);
  const groupSet=g.slice(0,3);groupSet.push(['其余集团',g.slice(3).reduce((n,x)=>n+x[1],0)]);
 
- $('overview').innerHTML='<div id="cover" class="card"><div class="top"><div><div class="large">'+num(here.length)+'</div><p>样本在列门店（家）<small>同一商场同品牌计 1 家</small></p></div><div class="brief">'+overviewText()+'</div><svg viewBox="0 0 330 155" aria-hidden="true"><g fill="none" stroke="#9dafc0" stroke-width="1"><path d="M8 156L142 27L302 156M33 156L144 48L277 156M58 156L146 69L252 156M83 156L148 90L227 156M108 156L150 111L202 156M133 156L152 132L177 156"/><path stroke="#e1bd8c" d="M130 156L268 4L333 68M151 156L269 26L333 89M172 156L270 48L333 110M193 156L271 70L333 131M214 156L272 92L333 152M235 156L273 114L315 156"/></g></svg></div><div class="metrics">'+metric('样本品牌',BR.length,'个','blue')+metric('覆盖城市',cs.length,'座')+metric('商场集团',g.length,'家','violet')+metric('商业项目',count(shops,3),'个')+metric('商场门店',shops.length,'家','teal')+metric('其他渠道',here.length-shops.length,'家')+'</div></div>'+
+ $('overview').innerHTML='<div id="cover" class="card"><div class="top"><div><div class="large">'+num(here.length)+'</div><p>样本在列门店（家）<small>同一商场同品牌计 1 家</small></p></div><div class="brief">'+overviewText()+'</div><svg viewBox="0 0 330 155" aria-hidden="true"><g fill="none" stroke="#9dafc0" stroke-width="1"><path d="M8 156L142 27L302 156M33 156L144 48L277 156M58 156L146 69L252 156M83 156L148 90L227 156M108 156L150 111L202 156M133 156L152 132L177 156"/><path stroke="#e1bd8c" d="M130 156L268 4L333 68M151 156L269 26L333 89M172 156L270 48L333 110M193 156L271 70L333 131M214 156L272 92L333 152M235 156L273 114L315 156"/></g></svg></div><div class="metrics">'+metric('样本品牌',BR.length,'个','blue')+metric('覆盖城市',cs.length,'座')+metric('商场集团',g.length,'家','violet')+metric('商业项目',count(shops,3),'个')+metric('商场门店',shops.length,'家','teal')+channelMetric()+'</div>'+channelStrip()+'</div>'+
  '<section class="card" id="geo"></section><div class="themes">'+segment('品类分布',categories.map(x=>[x,match(here,11,x).length]),here.length,i=>'doCat('+i+')')+segment('商场集团分布',groupSet,shops.length,i=>'toArea(\'\',D.groups['+(i<3?i:-1)+']||\'\')')+'</div>'+
  '<section class="card" id="compare"><div class="caption"><div><div class="heading"><h2>品牌对比</h2><span class="num" id="visible"></span></div><p class="sub">点选品牌查看项目、资料时点和年度变化。</p></div><div id="mini"><input placeholder="品牌名或缩写" aria-label="搜索品牌" type="search" value="'+esc(find)+'" oninput="find=this.value;drawCompare();sync()"><select aria-label="筛选品类"  onchange="category=this.value;drawCompare();sync()">'+['',...categories].map(x=>opt(x,x||'全部品类',category===x)).join('')+'</select><select aria-label="排序方式" onchange="order=this.value;drawCompare();sync()">'+Object.entries({n:'门店数优先',nc:'城市数优先',ng:'集团数优先',op:'新开数优先',cl:'关闭数优先',i:'样本顺序'}).map(([k,x])=>opt(k,x,order===k)).join('')+'</select></div></div><div class="compareBody" tabindex="0" aria-label="品牌对比表"><table><thead><tr>'+['品牌','核实口径','在列门店','城市','集团','新开','关闭','商场店占比'].map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody id="bt"></tbody></table></div><p class="foot">同一品牌在同一商场或百货只计 1 家。表中短横线表示未查到开闭店记录或无可用比例。“多源核对”综合品牌及其他公开资料，不等同于品牌披露的全国总数。“项目佐证”以品牌集团和项目方资料补充。</p></section>';
- geography();drawCompare()
+ setChannelUI();geography();drawCompare()
 }
 function drawCompare(){
  $('sgLookup')?.remove();
  if(sgQuery(find))$('compare').querySelector('.caption').insertAdjacentHTML('afterend','<div id="sgLookup">'+sgNote()+'</div>');
- const alias={'路易威登':'lv','圣罗兰':'ysl','葆蝶家':'bv','迪奥':'cd','杜嘉班纳':'dg d&g','乔治阿玛尼':'ga','诺悠翩雅':'lp','海瑞温斯顿':'hw','梵克雅宝':'vca','爱彼':'ap','百达翡丽':'pp','理查米尔':'rm','江诗丹顿':'vc','积家':'jlc','亚历山大·麦昆':'麦昆 mcqueen amq','周仰杰':'jc','梅森马吉拉':'马吉拉 mm','汤姆·福特':'tf','罗杰·维维亚':'rv','克里斯提·鲁布托':'cl 红底鞋','汤姆·布朗':'tb','老铺黄金':'老铺'};
+ const alias=brandShortcuts;
  const norm=x=>x.toLowerCase().normalize('NFD').replace(/[\s\u0300-\u036f]/g,'');
  const exact=Object.keys(alias).find(k=>alias[k].split(' ').includes(norm(find)));
  const brr=BR.filter(b=>(!category||b.cat===category)&&(exact?b.cn===exact:norm(b.cn+b.name).replaceAll('·','').includes(norm(find).replaceAll('·','')))).sort((a,b)=>order==='i'?a.i-b.i:b[order]-a[order]||b.n-a.n||a.i-b.i);
@@ -835,6 +1052,12 @@ function drawCompare(){
 function sync(){
  const q=new URLSearchParams();
  if(summary){
+  if(channelKey){
+   q.set('channel',channelKey);
+   if(venueCity)q.set('venueCity',venueCity);
+   if(venueName)q.set('venue',venueName);
+   if(venueTerm)q.set('venueSearch',venueTerm);
+  }
   if(mapBrand)q.set('mapBrand',mapBrand);if(mapGroup)q.set('mapGroup',mapGroup);if(mapPick&&mapPick!=='上海')q.set('mapCity',mapPick);if(category)q.set('category',category);if(order!=='n')q.set('sort',order);if(find)q.set('keyword',find)
  }else{
   if(cross){q.set('city',city||'all');q.set('group',group||'all')}else{q.set('brand',D.brands[brand].cn);if(mode)q.set('events','1');if(year)q.set('year',year)}
@@ -848,12 +1071,15 @@ function sync(){
 function initState(){
  const v=new URLSearchParams(location.hash.slice(1)),get=k=>v.get(k)||'';
  summary=!(v.has('city')||v.has('group')||v.has('brand'));cross=(!summary&&!v.has('brand'))?1:0;
+ channelKey=summary&&Object.hasOwn(channelLabels,get('channel'))?get('channel'):'';
+ venueCity=get('venueCity');venueName=get('venue');venueTerm=get('venueSearch');
  mapBrand=BR.some(x=>x.cn===get('mapBrand'))?get('mapBrand'):'';mapGroup=D.groups.includes(get('mapGroup'))?get('mapGroup'):'';mapPick=D.cities.includes(get('mapCity'))?get('mapCity'):'上海';category=categories.includes(get('category'))?get('category'):'';
  order=['n','nc','ng','op','cl','i'].includes(get('sort'))?get('sort'):'n';find=get('keyword');
  if(cross){city=D.cities.includes(get('city'))?get('city'):'';group=D.groups.includes(get('group'))?get('group'):'';if([sgGroup,sgProject,'西安赛格','赛格','赛格集团'].includes(get('group'))&&(!city||city===sgCity)){city=sgCity;group=sgGroup}}
  brand=Math.max(0,BR.findIndex(x=>x.cn===get('brand')||x.name.toLowerCase()===get('brand').toLowerCase()));
  resetList();mode=(!summary&&!cross&&get('events')==='1')?1:0;year=mode&&[2023,2024,2025,2026].includes(+get('year'))?+get('year'):0;query=(cross&&group===sgGroup)?'':get('q');
  const key=+get('field'),val=key===3?(D.aliases[get('value')]||get('value')):get('value');render();
+ if(channelKey)$('venueBox').scrollIntoView({block:'start',behavior:'instant'});
  if(!summary&&!mode&&val){let el=details.find(x=>x.k===key&&x.name===val);if(el){filter=el;render()}}
 }
 async function shareLink(){
@@ -863,9 +1089,12 @@ async function shareLink(){
 }
 function download(){
  if(!shown.length){toast('当前视图没有可导出的记录');return}
- const safe=v=>{let t=String(v??'');if(/^[=+@\-\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
  const data=[['品牌','英文名','记录类型','城市','项目','集团或运营方','渠道','日期',mode?'事件说明':'品类','来源','补充来源','集团来源','状态提示'],...shown.map(r=>[r[0],r[12],r[1],r[2],r[3],r[4],r[5],r[7],r[8],r[9],[r[10],...(r[15]||[])].filter(Boolean).join(' | '),D.map[r[3]]?.[2],r[14]||''])];
- let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+data.map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8;'}));a.download=(cross?((city||'全国')+'_'+(group||'全部集团')):D.brands[brand].cn)+(mode?'_变动':'_门店')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+ saveCSV(data,(cross?((city||'全国')+'_'+(group||'全部集团')):D.brands[brand].cn)+(mode?'_变动':'_门店')+'.csv');
+}
+function saveCSV(data,filename){
+ const safe=v=>{let t=String(v??'');if(/^[=+@\-\t\r]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+data.map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8;'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
 }
 function render(){
  clearTip();details=[];
