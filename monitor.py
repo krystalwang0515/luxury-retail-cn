@@ -20,6 +20,9 @@ def gucci(raw):
         out.append(dict(name=lines[0],city=lines[2].split('，')[-1],address=lines[1],url='https://www.gucci.cn/zh/store-finder'))
     return out
 AD['古驰']=gucci
+import extra_adapters
+AD.update(extra_adapters.ADAPTERS)
+PARTIAL=adapter_more.PARTIAL | extra_adapters.PARTIAL
 PRESS = {
   "深圳湾万象城":"https://www.sina.cn/media/6437667977",
   "静安区政府":"https://www.jingan.gov.cn/rmtzx/003001/media-study.html",
@@ -69,7 +72,7 @@ def geturl(url,limit=9500000):
     raw=proc.stdout
     return raw.decode('gb18030' if re.search(br'charset\s*=\s*["\x27]?gb',raw[:1800],re.I) else 'utf8',errors='replace')
 def read_html(name,url,kind):
-    if not OFFLINE:return geturl(url)
+    if not OFFLINE:return geturl(url,18000000 if name=='海瑞温斯顿' else 9500000)
     f=Path(kind)/({'阿米里':'AMIRI','维尼耶':'Vhernier'}.get(name,name)+'.html')
     if not f.is_file():return ''
     return f.read_text(errors='ignore')
@@ -81,9 +84,10 @@ def sane(u):
 def official(u,src):
     return sane(u) and U.urlsplit(u).hostname==U.urlsplit(src).hostname
 def articles(raw,url):
-    if '<rss' in raw[:500]:
+    if '<rss' in raw[:500] and '<!ENTITY' not in raw:
         for item in ET.fromstring(raw).iter('item'):
-            day=parsedate_to_datetime(item.findtext('pubDate')).astimezone(CN).date().isoformat()
+            try:day=parsedate_to_datetime(item.findtext('pubDate')).astimezone(CN).date().isoformat()
+            except (ValueError,TypeError,AttributeError):continue
             yield item.findtext('link'),item.findtext('title'),day
         return
     for dest,title in re.findall(r'<a\b[^>]*?\bhref=["\x27]([^"\x27]+)["\x27][^>]*>(.*?)</a>',raw,re.I|re.S):
@@ -104,7 +108,7 @@ CLOSE=re.compile('撤场|撤出|撤店|闭店|关店|终止营业|停止营业|�
 def names_for(b):
     names=[b['cn'],b['name']]+{'路易威登':['LV'],'迪奥':['Dior'],'圣罗兰':['YSL'],'积家':['Jaeger-LeCoultre'],'乔治阿玛尼':['Giorgio Armani'],'江诗丹顿':['Vacheron Constantin'],'布内罗古奇拉利':['Brunello Cucinelli'],'蒂芙尼':['Tiffany'],'万国表':['IWC'],'宝格丽':['Bulgari','Bvlgari']}.get(b['cn'],[])
     return re.compile('|'.join(r'(?<![a-z])'+re.escape(n)+r'(?![a-z])' if re.search('[a-z]',n,re.I) else re.escape(n) for n in names),re.I)
-def scan(item):
+def _scan(item):
     typ,k,u=item
     try:
         raw=Path('official-cn.json').read_text() if k=='古驰' and Path('official-cn.json').exists() else read_html('googleNews' if OFFLINE and k=='Google 资讯·开闭店' else k,u,typ)
@@ -112,24 +116,117 @@ def scan(item):
         if typ=='press':
             links=list(articles(raw,u))
             return k, links if links else None
+        if re.search(r'<title[^>]*>[^<]{0,90}(under maintenance|we will be back|access blocked|not available|denied|机器人|维护中)',raw,re.I):return k,None
         if k not in AD:return k,'page' if len(raw)>3000 else None
-        cards=AD[k](raw)
+        cards=extra_adapters.parse_dior_index(raw) if k=='迪奥' and u==extra_adapters.ALT[k] else AD[k](raw)
         return k,cards or None
     except Exception as err:
         print('unreadable',k,type(err).__name__)
         return k,None
+def scan(item):
+    typ,k,u=item
+    if typ=='sources' and k in extra_adapters.ALT and not OFFLINE:
+        found=_scan((typ,k,extra_adapters.ALT[k]))
+        if isinstance(found[1],list):return found
+    return _scan(item)
 def key_card(k,v):
     # Some lists use the same canonical link for the whole region.
     return uid(k+'|'+norm(v['name'])+'|'+norm(v['city'])+'|'+norm(v['url'].split('#')[0]))
+# Store identity is city + project + brand. Never infer a closing from a missing page.
 def mall_of(v,malls):
-    raw=norm(v['name']+' '+v['address']+' '+v['city'])
-    if BAD.search(raw) or re.search(r'机场|免税|奥特莱斯|outlet|dutyfree|airport|corner|专柜|专修|维修中心|折扣',raw,re.I):return ''
-    hits=[m for m in malls if len(norm(m))>=4 and norm(m) in raw]
-    if len(hits)!=1:return ''
-    return hits[0]
+    raw=norm(v['name']+' '+v['address'])
+    if BAD.search(raw) or re.search(r'机场|免税|奥特莱斯|outlet|dutyfree|airport|corner|专柜|专修|维修中心|折扣|临时|快闪|咖啡',raw,re.I):return ''
+    city=norm(v['city']).removesuffix('市')
+    known={norm(c) for c,_ in malls.values()}
+    hits=[]
+    for m,(c,_) in malls.items():
+        if city in known and city!=norm(c):continue
+        short=norm(m).removeprefix(norm(c))
+        if len(norm(m))>=4 and norm(m) in raw:
+            hits.append(m)
+        elif city==norm(c) and len(short)>=3 and short in raw:
+            same=[n for n,(town,_) in malls.items() if town==c and short in norm(n)]
+            if len(same)==1:hits.append(m)
+    return hits[0] if len(hits)==1 else ''
+
+def event_day(text,posted,kind):
+    # Only dates bound to the actual action in the headline, never the discovery day.
+    if not posted:return ''
+    if re.search('拟|或将|未来|将于|将要|计划|即将|下月|月底|月初|搬迁|迁址|调整|撤柜|暂|装修|倒计时|重开|再开|试营业|传闻|暂停|回顾|传出|恢复|明年|去年|消息称|闪店|快闪|分店|围挡|撤出中国|网店|旗舰店上线',text):return ''
+    action=r'(?:正式开业|正式开幕|正式启幕|盛大开业|开门迎客|已开业)' if kind=='开业' else r'(?:正式闭店|正式停业|已闭店|结束营业|永久关闭|已关店)'
+    dates=re.findall(r'(?<!\d)(?:(20\d\d)年)?(\d{1,2})月(\d{1,2})日',text)
+    if len(dates)!=1 or not re.search(r'月\d{1,2}日[^，。！；？\n]{0,36}'+action,text):return ''
+    yr,mo,dy=dates[0]
+    try:
+        pub=dt.date.fromisoformat(posted)
+        day=dt.date(int(yr or pub.year),int(mo),int(dy))
+        if 0<=(pub-day).days<=21 and day.isoformat()<=date:return day.isoformat()
+    except ValueError:pass
+    return ''
+
+def proofs(d,prev,news):
+    # Save compact evidence so an announcement need not stay on the front page for two days.
+    limit=(now-dt.timedelta(days=45)).date().isoformat()
+    out={n['url']:n for n in prev.get('evidence',[]) if limit<=n['date']<=date and sane(n.get('url',''))}
+    malls={r[3] for r in d['rows'] if r[5]=='购物中心及百货'}
+    for n in news:
+        text=n.get('match','')
+        if not n['date'] or n['source'].startswith('Google') or len(n['brands'])!=1 or BAD.search(text):continue
+        if re.search(r'拟|可能|传闻|将于|或将|暂|将开|待开|即将|计划|倒计时|网店|撤柜|网传|暂停|恢复|闭店后|爆料|开业季|意向|搬迁|迁址|围挡|未开|尚未|待定|风声|有望|新址|重开|再开',text):continue
+        if OPEN.search(text) and CLOSE.search(text):continue
+        if n['kind']=='开业' and not re.search('正式启幕|开业|正式开幕|揭幕|开门迎客',text):continue
+        unique=[m for m in malls if len(norm(m))>=4 and norm(m) in norm(text)]
+        if len(unique)!=1 or not re.search('店|精品|专卖|旗舰|专营',text):continue
+        out[n['url']]={**{k:n[k]for k in ('url','date','kind','source')},'brand':n['brands'][0],'mall':unique[0],
+                       'day':event_day(text,n['date'],n['kind']),'story':uid(norm(text))}
+    return sorted(out.values(),key=lambda n:n['date'],reverse=True)[:160]
+
+def apply_events(d,prev,state,evidence):
+    brands={r['cn']:r for r in d['brands']}
+    live={(r[0],r[3]):r for r in d['rows'] if r[1]=='在列' and r[5]=='购物中心及百货'}
+    existing={(r[0],r[3],r[1]) for r in d['rows'] if r[1] in ('开店','闭店')}
+    for v in state['auto']:
+        key=(v['brand'],v['mall'])
+        if key not in live or key+('开店',) in existing:continue
+        if not v.get('day'):
+            same=[n for n in evidence if (n['brand'],n['mall'])==key and n['day'] and n['kind']=='开业']
+            if len({n['day'] for n in same})!=1:continue
+            v.update(day=same[0]['day'],evidence=same[0]['url'])
+        day=v['day'];r=live[key]
+        d['rows'].append([r[0],'开店',r[2],r[3],r[4],None,int(day[:4]),day,'品牌目录及开业公告交叉确认。',v['evidence'],v['url'],r[11],r[12],'event-'+r[13],''])
+        existing.add(key+('开店',))
+    # A matched directory listing must disappear on two successful polls AND two
+    # distinct publishers must report the same explicit closing date for this exact project.
+    retired={(n['brand'],n['mall']):n for n in prev.get('retired',[]) if n['brand'] in brands}
+    for t,meta in prev.get('matched',{}).items():
+        k,m=meta;key=(k,m)
+        if k in PARTIAL or key not in live or key in retired or key+('闭店',) in existing:continue
+        if type(state['brands'].get(k))!=int or list(key) in state['matched'].values():continue
+        hist=state['catalog'].get(k,{}).get(t)
+        if not hist or hist[2]<2 or live[key][13].startswith('sync-'):continue
+        valid=[n for n in evidence if (n['brand'],n['mall'])==key and n['kind']=='闭店' and n['day'] and n['day']>=hist[0][:10]]
+        if len({n['day'] for n in valid})!=1:continue
+        def domain(n):return '.'.join(U.urlsplit(n['url']).hostname.lower().split('.')[-2:])
+        second=next((v for v in valid if v['source']!=valid[0]['source'] and v['story']!=valid[0]['story'] and domain(v)!=domain(valid[0])),None)
+        if not second:continue
+        v=valid[0]
+        retired[key]=dict(brand=k,mall=m,day=v['day'],a=v['url'],b=second['url'],record=live[key][13])
+    for key,n in retired.items():
+        if key not in live or key+('闭店',) in existing:continue
+        r=live[key];day=n['day']
+        if r[13]!=n['record'] or not sane(n['a']) or not sane(n['b']):continue
+        if any(a[0]==r[0] and a[3]==r[3] and a[1]=='开店' and a[7]>=day for a in d['rows']):continue
+        d['rows'].remove(r)
+        d['rows'].append([r[0],'闭店',r[2],r[3],r[4],None,int(day[:4]),day,'两处独立披露与连续两期品牌目录交叉确认。',n['a'],n['b'],r[11],r[12],'closed-'+r[13],''])
+        brands[r[0]]['total']-=1
+        for a in d['audit']:
+            if a[0]==r[0]:a[1]-=1
+    state['retired']=list(retired.values())
+    state['matched'].update({t:meta for t,meta in prev.get('matched',{}).items() if t in state['catalog'].get(meta[0],{}) and t not in state['matched'] and (state['catalog'][meta[0]][t][2]>0 or type(state['brands'].get(meta[0]))!=int)})
+
 def change(d,prev,raws,news):
     old=prev.get('catalog',{})
-    base={}; log=[]; stats={}; pending={}; source={}
+    base={}; log=[]; stats={}; pending={}; matched={}; feeds=dict(prev.get("feedTypes",{}))
     live={(r[0],r[3]) for r in d['rows'] if r[1]=='在列'}
     block={(r[0],r[3]) for r in d['rows'] if r[1]=='闭店'}|{(r[0],r[2]) for r in d['screen']}
     malls={r[3]:(r[2],r[4])for r in d['rows'] if r[5]=='购物中心及百货'}
@@ -143,6 +240,10 @@ def change(d,prev,raws,news):
         if not isinstance(cards,list):
             stats[k]='页面可达' if cards=='page' else '本轮未读出'
             continue
+        if k=='迪奥':
+            feed='cn-index' if any(c['name'].startswith('迪奥 ') and c['url'].startswith('https://www.dior.cn/fashion/stores/zh_cn/') for c in cards) else 'store-pages'
+            if feeds.get(k)!=feed:before={}
+            feeds[k]=feed
         pages={key_card(k,v):v for v in cards if v.get('url') and v.get('name')}
         if not pages or (before and len(pages)<sum(r[2]==0 for r in before.values())*.80) or len(pages)>500:
             stats[k]='目录波动过大'
@@ -153,22 +254,26 @@ def change(d,prev,raws,news):
             if t not in pages:
                 # A missing card is never treated as evidence of closure.
                 if hist[2]<36:base[k][t]=[hist[0],hist[1],hist[2]+1]
-                if hist[2]==1 and k not in adapter_more.PARTIAL:log.append([date,k,'目录缺项',hist[1],b['source']])
+                if hist[2]==1 and k not in PARTIAL:log.append([date,k,'目录缺项',hist[1],b['source']])
         for t,v in pages.items():
+            m=mall_of(v,malls)
+            if m and (k,m) in live and k not in PARTIAL:
+                matched[t]=[k,m]
             if not before:continue
             if t in before and before[t][2]>0:base[k][t]=[stamp,v['name'][:70],0]
             fresh=t not in before
-            if not fresh and t not in prev.get('pending',{}):continue
+            if not fresh and (t not in prev.get('pending',{}) or before[t][2]):continue
             if fresh:log.append([date,k,'目录新列',v['name'][:70],v['url'] if official(v['url'],b['source']) else b['source']])
-            m=mall_of(v,malls)
-            if not m or (k,m) in live|block or (k,m) in auto:continue
+            if not m or k in PARTIAL or (k,m) in live|block or (k,m) in auto:continue
             if not official(v['url'],b['source']) or (k!='古驰' and v['url'].split('#')[0]==b['source'].split('#')[0]):continue
             if k!='古驰' and not re.search(r'精品店|专卖店|旗舰店|boutique|专营店|之家',v['name'],re.I):continue
             first=prev.get('pending',{}).get(t,stamp)
             pending[t]=first
             if fresh or (now-dt.datetime.fromisoformat(first)).total_seconds()<1800:continue
             # Require a named project plus a second, independent announcement of opening.
-            corroborate=[n for n in news if n['date'] and k in n['brands'] and norm(m) in norm(n['match']) and n['kind']=='开业' and not BAD.search(n['match']) and not CLOSE.search(n['match']) and not n['source'].startswith('Google') and len(n['brands'])==1]
+            corroborate=[n for n in news if (n['brand'],n['mall'],n['kind'])==(k,m,'开业')
+                and abs((dt.date.fromisoformat(n['date'])-dt.date.fromisoformat(first[:10])).days)<=30
+                and not official(n['url'],b['source'])]
             if not corroborate:continue
             ref=corroborate[0]
             auto[(k,m)]={'brand':k,'mall':m,'url':v['url'],'evidence':ref['url'],'seen':date}
@@ -184,7 +289,7 @@ def change(d,prev,raws,news):
         for r in d['audit']:
             if r[0]==k:r[1]+=1
         d['changes'].insert(0,[k,m,'在列',v['seen']+' 官网和开业信息交叉确认，开业日另核。',v['url'],v['evidence']])
-    return dict(catalog=base,pending=pending,auto=list(auto.values()),brands=stats,deltas=(log+prev.get('deltas',[]))[:80])
+    return dict(catalog=base,pending=pending,feedTypes=feeds,matched=matched,auto=list(auto.values()),brands=stats,deltas=(log+prev.get('deltas',[]))[:80])
 
 def press_data(results,brands,prev,cities):
     names={b['cn']:names_for(b) for b in brands}
@@ -231,7 +336,10 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
         results=dict(pool.map(scan,work))
     read,news,old=press_data(results,d['brands'],prev,d['cities'])
-    state=change(d,prev,results,news)
+    evidence=proofs(d,prev,news)
+    state=change(d,prev,results,evidence)
+    state['evidence']=evidence
+    apply_events(d,prev,state,evidence)
     state.update(time=stamp,schema=1,news=([{k:v for k,v in n.items() if k!='match'} for n in news]+old)[:34],press=read)
     stats=state['brands']
     live=[r for r in d['rows'] if r[1]=='在列']
@@ -242,10 +350,16 @@ def main():
     sourceok=sum(v[1]>0 for v in read.values())
     parsed=sum(type(n)==int for n in stats.values())
     print(stamp,'cards parsed for',parsed,'brands of',len(AD),'parsers.',sourceok,'of',len(read),'press/news pages.',len(live),'stores,',len(news),'news hits,',len(state['deltas']),'directory changes.')
-    if not OFFLINE and (not parsed or not sourceok):raise RuntimeError('Insufficient evidence. Leaving last successful site live.')
+    for b in d['brands']:
+        assert b['total']==sum(r[0]==b['cn'] for r in live)
+        assert all(r[11:13]==[b['cat'],b['name']] for r in d['rows'] if r[0]==b['cn'])
+    assert all(r[9] and sane(r[9]) for r in live)
+    assert sum(r[1]=='在列' for r in d['rows'])==len(live)
+    previous=sum(type(n)==int for n in prev.get('brands',{}).values())
+    if not OFFLINE and (parsed<max(15,previous*.60) or sourceok<len(PRESS)*.5):raise RuntimeError('Insufficient evidence. Leaving last successful site live.')
     doc=head+'const D='+serial(d)+tail
     status={k:state[k]for k in ('time','news','press','brands','deltas')}
-    status.update(revision=uid(doc),parsed=parsed,parserCount=len(AD),sources=sourceok,partial=sorted(adapter_more.PARTIAL),manual=d['revision'])
+    status.update(revision=uid(doc+stamp),parsed=parsed,parserCount=len(AD),sources=sourceok,partial=sorted(PARTIAL),manual=d['revision'])
     doc=doc.replace('let report=null;','let report='+serial(status)+';')
     path=Path('public')
     path.mkdir(exist_ok=True)
@@ -255,7 +369,7 @@ def main():
     if OFFLINE:(Path('seed.json')).write_text(serial(state))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-            print('## 采集结果\n\n北京时间',stamp[:16].replace('T',' '),'· 在列',len(live),'家 · 成功提取',parsed,'个品牌目录 · 读到',sourceok,'个资讯入口 · 本轮报道线索',len(news),'条。',file=f)
-            print('仅作线索的目录缺项不会扣减门店。未读出、变动异常或只读出网页的品牌仍需通过公告、行业报道或人工检索核实。',file=f)
+            print('## 目录与资讯检查\n\n北京时间',stamp[:16].replace('T',' '),'· 在列',len(live),'家 · 成功提取',parsed,'个品牌目录 · 读到',sourceok,'个资讯入口 · 本轮报道线索',len(news),'条。',file=f)
+            print('仅作线索的目录缺项不会扣减门店。未读出、变动异常或只读出网页的品牌仍需通过公告、行业报道或其他来源核实。',file=f)
             print('\n未提取店卡的品牌：','、'.join(n for n,v in stats.items() if type(v)!=int),file=f)
 if __name__=='__main__':main()
