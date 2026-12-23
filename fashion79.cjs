@@ -38,6 +38,7 @@ module.exports.collect=async function collect(browser){
  }
  try{
  const work=Promise.allSettled([
+ site('布里奥尼','https://www.brioni.cn/store','h1 + p + p'),
  site('葆蝶家','https://www.bottegaveneta.cn/store-locator','main .select-toggle'),
  site('圣罗兰','https://www.ysl.cn/store-locator','[class*="storeListItemContent-"]'),
  site('巴黎世家','https://www.balenciaga.cn/store-locator','.storeList [class$="__address"]'),

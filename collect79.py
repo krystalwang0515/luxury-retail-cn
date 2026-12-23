@@ -31,12 +31,20 @@ def detailed(k,raw,url,city,project):
     if not title or len(title)<4:return []
     if re.search('维修|快闪|临时|美妆|美容|香水|眼镜|已闭店|暂停营业|out of service|closed permanently|access denied|error|not found',title,re.I):return []
     if k=='布里奥尼' and urlsplit(url).hostname=='www.brioni.com':
-        town,_,mall=url.rstrip('/').split('/')[-1].partition('-')
-        if not mall or not re.fullmatch('[a-z-]+',mall):return []
-        signal=' '.join(mall.split('-'))
-        if (town in title.lower() and signal in read.lower() and re.search(r'\+86[\s\d-]{7,}',read)
-            and re.search(r'(?:street|road|avenue|district|大道|路|区)',read,re.I)):
-            return [dict(name=title[:96],city=city,url=url,address='',channel='官网店页')]
+        # Country selector sometimes changes the page title. Require an exact
+        # branch-level address, city and store phone in the actual page body.
+        physical={
+           '上海':('上海|shanghai','32.{0,20}zhongshan|中山东一路32号','2163292956'),
+           '北京':('北京|beijing','D2021','1085999089'),
+           '成都':('成都|chengdu','L130','2886626762'),
+           '杭州':('杭州|hangzhou','B321','57185231699'),
+           '深圳':('深圳|shenzhen','L296','75525111217'),
+           '西安':("西安|xi.?an",'B2008','2983698583')}
+        if city not in physical:return []
+        town,addr,tel=physical[city]
+        if (re.search(town,read,re.I) and re.search(addr,read,re.I) and '86'+tel in re.sub(r'\D','',read)
+             and re.search('opening hours|营业时间|book an appointment|request an appointment|预约',read,re.I)):
+            return [dict(name=project+' · Brioni',city=city,url=url,address='',channel='官网店页')]
         return []
     short=project.removeprefix(city)
     tokens=[short,short.replace('购物中心','').replace('广场','')]
@@ -114,7 +122,18 @@ def collect(m,d):
     def get_one(entry):
         k,u,mode,post=entry
         try:
-            if mode=='legacy':return m.scan(('sources',k,u))[1]
+            if mode=='legacy':
+                if k=='布里奥尼' and not m.OFFLINE:
+                    if k in rendered and good(rendered[k]):
+                        render_cards=m.AD[k](rendered[k])
+                        if render_cards:
+                            print('Brioni: mainland dynamic directory cards',len(render_cards))
+                            return render_cards
+                    raw=m.geturl(u.rstrip('/')+'/',12000000)
+                    if good(raw):
+                        cards=m.AD[k](raw)
+                        if cards:return cards
+                return m.scan(('sources',k,u))[1]
             if mode=='press':return m.scan(('press',k,u))[1]
             s=pool.get(u,post) if mode!='render' else rendered[k]
             if not s:return None
