@@ -1,0 +1,48 @@
+name: Store directory and news monitor
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retail-pages
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Read the JavaScript store locator
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
+          node render.cjs
+      - name: Read official directories, announcements and news
+        run: python3 monitor.py
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: public
+  publish:
+    needs: collect
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy verified snapshot and status
+        id: deploy
+        uses: actions/deploy-pages@v4
