@@ -57,3 +57,21 @@ def industry(k,s,cities):
         town=next((c for c in cities if c in name or c in address[:14]),'')
         if town and address.strip():rows.append(dict(channel='行业',city=town,address=address.strip(),name=name.strip(),url=url))
     return rows
+
+BRIONI=['https://www.openrice.com.cn/zh/shenzhen/r-brioni-%E5%9C%B0%E7%8E%8B-r9973767','https://cocorunsichuan.com/chengdu-tax-refund-stores-en/']
+def supplement(s,u):
+    # A project and a physical unit are required. These records are leads only.
+    if u==BRIONI[0] and not re.search('已结业|已結業|暂停营业|永久停业|已搬迁|已闭店|暫停營業',s):
+        for doc in re.findall(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>',s,re.S):
+            try:shop=json.loads(doc)
+            except ValueError:continue
+            if not isinstance(shop,dict) or shop.get('@type')!='Store' or shop.get('name')!='Brioni 深圳萬象城':continue
+            a=shop.get('address',{})
+            if a.get('addressCountry')=='CN' and a.get('addressRegion')=='深圳' and '深圳萬象城一期L2層L296號鋪' in a.get('streetAddress',''):
+                return [dict(name='Brioni 深圳罗湖万象城',mall='深圳罗湖万象城',address=a['streetAddress'],city='深圳',channel='行业',url=u)]
+    if u==BRIONI[1]:
+        for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',s,re.S):
+            addr='成都市锦江区红星路三段1号（成都IFS）1层L130号'
+            if '布里奥尼成都IFS店' in row and addr in row and 'Brioni at Chengdu IFS' in row:
+                return [dict(name='布里奥尼成都IFS店 · 退税商店名录',mall='成都国际金融中心',address=addr,city='成都',channel='行业',url=u)]
+    return []

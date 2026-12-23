@@ -23,7 +23,7 @@ AD['古驰']=gucci
 import extra_adapters
 AD.update(extra_adapters.ADAPTERS)
 # Restricted feeds can flag differences but never remove a store automatically.
-PARTIAL=adapter_more.PARTIAL | extra_adapters.PARTIAL | frozenset(collect79.REGISTRY)
+PARTIAL=adapter_more.PARTIAL | extra_adapters.PARTIAL | frozenset(collect79.REGISTRY) | collect79.INDEX
 PRESS = {
   "深圳湾万象城":"https://www.sina.cn/media/6437667977",
   "静安区政府":"https://www.jingan.gov.cn/rmtzx/003001/media-study.html",
@@ -104,7 +104,7 @@ def articles(raw,url):
             except ValueError:pass
         yield dest,title,day
 BAD=re.compile(r'意向|未签约|公寓|[Aa]pple [Ss]tore|代理门店|FendiCasa|快闪|展览|预告|围挡|拟开|有望|传闻|传出|即将|预计|计划|将于|将迎|暂时|开业在即|装修|改造|调铺|升级|重装|重新开业|试妆|彩妆|香氛|美妆|香水|眼镜|发布会|贵宾室|coffee|化妆品|快閃|限时|限時|澳门|香港|台湾|temporary|renovat|pop.up|coming soon|permanently closed',re.I)
-OPEN=re.compile('正式开业|正式启幕|正式揭幕|盛大开业|开门迎客|已开业|开业|新开|开设|揭幕|落户|进驻|open[s ]',re.I)
+OPEN=re.compile('正式进驻|正式开幕|正式入驻|新店开幕|正式开业|正式启幕|正式揭幕|盛大开业|开门迎客|已开业|开业|新开|开设|揭幕|落户|进驻|open[s ]',re.I)
 CLOSE=re.compile('撤场|撤出|撤店|闭店|关店|终止营业|停止营业|结束营业|关闭|撤柜|停业|clos(?:ed|es|ing)',re.I)
 def names_for(b):
     names=[b['cn'],b['name']]+{'路易威登':['LV'],'迪奥':['Dior'],'圣罗兰':['YSL'],'积家':['Jaeger-LeCoultre'],'乔治阿玛尼':['Giorgio Armani'],'江诗丹顿':['Vacheron Constantin'],'布内罗古奇拉利':['Brunello Cucinelli'],'蒂芙尼':['Tiffany'],'万国表':['IWC'],'宝格丽':['Bulgari','Bvlgari']}.get(b['cn'],[])
@@ -301,21 +301,71 @@ def change(d,prev,raws,news):
         d['changes'].insert(0,[k,m,'在列',v['seen']+' 官网和开业信息交叉确认，开业日另核。',v['url'],v['evidence']])
     return dict(catalog=base,pending=pending,feedTypes=feeds,matched=matched,auto=list(auto.values()),brands=stats,deltas=(log+prev.get('deltas',[]))[:80])
 
+def targeted(brands):
+    """Search in small bilingual groups. A successful response can have zero articles."""
+    by={}
+    for offset in range(0,len(brands),6):
+        chunk=brands[offset:offset+6]
+        tokens=[word for b in chunk for word in (b['cn'],b['name'])]
+        q='('+' OR '.join('"'+s+'"' for s in tokens)+') (开业 OR 闭店 OR 撤店 OR 关店 OR 新店 OR 旗舰店 OR 精品店 OR 入驻) when:30d'
+        url='https://news.google.com/rss/search?'+U.urlencode(dict(q=q,hl='zh-CN',gl='CN',ceid='CN:zh-Hans'))
+        by[url]=[b['cn'] for b in chunk]
+    return by
+
+def query_news(brands):
+    if OFFLINE:return [],[]
+    groups=targeted(brands)
+    def get_news(u):
+        try:
+            raw=geturl(u)
+            if not raw or '<rss' not in raw[:500] or '<channel>' not in raw or '</rss>' not in raw:return None
+            return list(articles(raw,u))
+        except (ET.ParseError,ValueError,subprocess.SubprocessError):return None
+    result=[]; polled=[]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        pending=list(groups)
+        for wave in range(2):
+            retry=[]
+            for u,rows in zip(pending,pool.map(get_news,pending)):
+                if rows is None:
+                    retry.append(u)
+                    continue
+                result.extend(rows)
+                polled.extend(groups[u])
+            if not retry or len(retry)>6:break
+            pending=retry
+    return result,polled
+
+# A brand and a retail action must occur in the same news item. Do not match
+# nicknames ("酸奶界爱马仕"), a prize, or an unrelated item in a news roundup.
+def retail_hit(text,names,require_store=False):
+    for part in re.split(r'[；;。！!？?\n]|(?<=\s)[|｜](?=\s)',text):
+        part=part.strip()
+        if BAD.search(part) or not (CLOSE.search(part) or OPEN.search(part)):continue
+        if re.search(r'界(?:中)?(?:的)?[“‘「《"\s]*(?:'+r'|'.join(map(re.escape,names))+r')',part):continue
+        if re.search(r'平替|号称|堪称|媲美|界的?["“‘]|文学奖|艺术奖|电影节|酸奶|餐厅|酒店开业|咖啡店|美食|医美|撞款|山寨|仿冒|造假|假冒|代购|二手奢|撤出中国|酒店式|商标侵权',part):continue
+        if not re.search(r'店|柜|铺|万象城|广场|太古|SKP|入驻|精品|mall|boutique',part,re.I):continue
+        if require_store and not re.search(r'精品店|专卖店|旗舰店|概念店|直营店|门店|首店|首家|新店|专营店|专柜|独栋|(?:店|铺)(?:正式|盛大|全新|已)?(?:启幕|开幕|开业|闭店|停业|关闭|撤场|撤柜)|入驻|闭店|撤店|关店|boutique',part,re.I):continue
+        related=[n for n,p in names.items() if p.search(part)]
+        if related:return part,related
+    return '',[]
+
 def press_data(results,brands,prev,cities):
     names={b['cn']:names_for(b) for b in brands}
     cur={}; read={}
-    for k,src in PRESS.items():
+    for k,src in [*PRESS.items(),('Google 资讯·品牌','')]:
         links=results.get(k)
-        read[k]=[src,len(links or [])]
+        if src:read[k]=[src,len(links or [])]
         for dest,text,day in links or []:
             if not sane(dest) or not text:continue
             if day and (day>date or day<(now-dt.timedelta(days=45)).date().isoformat()):continue
             text=text.replace('\u200b','').strip()
-            if BAD.search(text) or not (CLOSE.search(text) or OPEN.search(text)):continue
-            related=[n for n,p in names.items() if p.search(text)]
-            if not related or not re.search('店|柜|铺|万象城|广场|太古|SKP|入驻|精品|mall|boutique',text,re.I):continue
+            text,related=retail_hit(text,names,k.startswith('Google'))
+            if not related:continue
+            if not src and day and day<(now-dt.timedelta(days=30)).date().isoformat():continue
             topic='闭店' if CLOSE.search(text) else '开业'
             if len(text)>600 or not any(c in text for c in cities+['内地','中国大陆','中国首店','中国首家','三里屯','太古汇']):continue
+            if not src and dest in cur:continue
             cur[dest]=dict(source=k,url=dest,date=day,seen=date,kind=topic,brands=related,match=text,cities=[c for c in cities if c in text][:4])
     news=sorted(cur.values(),key=lambda n:n['date'],reverse=True)
     old=[x for x in prev.get('news',[]) if x['url'] not in cur and x['seen']>=(now-dt.timedelta(days=14)).date().isoformat()]
@@ -342,9 +392,15 @@ def main():
     head,d,tail=loadpage()
     assert len(d['brands'])==79 and len(d['categories'])==9
     prev=prior()
-    observed=collect79.collect(sys.modules[__name__],d)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as bg:
+        lookup=bg.submit(query_news,d['brands'])
+        observed=collect79.collect(sys.modules[__name__],d)
+        articles_found,polled=lookup.result()
     results,coverage=collect79.classify_run(sys.modules[__name__],observed,prev)
     assert len(coverage)==len(d['brands']) and all(t['attempts'] for t in coverage.values())
+    results['Google 资讯·品牌']=articles_found
+    for k,c in coverage.items():c['newsChecked']=k in polled
+    print('Brand-specific press queries returned:',len(polled),'of',len(coverage),'brands.')
     read,news,old=press_data(results,d['brands'],prev,d['cities'])
     evidence=proofs(d,prev,news)
     state=change(d,prev,results,evidence)
@@ -373,13 +429,21 @@ def main():
     current=sum(x['ok'] for x in coverage.values())
     failed=[k for k,item in coverage.items() if not item['ok']]
     print('Brand coverage:',current,'/',len(coverage),'Missing:',','.join(failed) or 'none')
+    # Never stamp a partial result as a new, complete monitoring day.
+    if failed and not OFFLINE:
+        details='、'.join(k+'（'+coverage[k]['reason']+'，上次有效 '+(coverage[k].get('lastGood') or '暂无')+'）' for k in failed)
+        print('::error::未达到全部品牌覆盖，保留上次完整版本。'+details)
+        if os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+                print('## 未发布 · 有效来源',current,'/',len(coverage),file=f)
+                print(stamp,details,file=f)
+        raise RuntimeError('Incomplete brand coverage after retries; last successful deployment retained.')
     # A low-quality poll is never allowed to replace a healthy deployment.
     if not OFFLINE and (parsed<max(15,previous*.60) or sourceok<len(PRESS)*.5):raise RuntimeError('Insufficient evidence. Leaving last successful site live.')
-    if failed:print('::warning::本轮无法取得有效网点信息，保留原数据并在下次检查重试：'+','.join(failed))
     doc=head+'const D='+serial(d)+tail
     status={k:state[k]for k in ('time','news','press','brands','deltas')}
     status.update(revision=uid(doc+stamp),parsed=parsed,parserCount=len(coverage),sources=sourceok,partial=sorted(PARTIAL),manual=d['revision'],
-                  coverage=coverage,observed=current,missing=failed)
+                  coverage=coverage,observed=current,missing=failed,queryCoverage=len(polled))
     # status.brands is retained as the compatibility field for primary feeds only.
     for k,c in coverage.items():
         if c['kind']=='官网零店':status['brands'][k]='官网目录未列内地店'
@@ -394,6 +458,7 @@ def main():
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
             print('## 门店与公告监测',stamp, file=f)
+            print('中英文品牌资讯检索返回',len(polled),'/',len(coverage),'，仅作线索。',file=f)
             print('本轮有效来源',current,'/',len(coverage),'，含品牌目录和索引',parsed,'，可读资讯源',sourceok,'/',len(read),file=f)
             print('\n|品牌|本轮主要来源|条目数|\n|---|---|---:|',file=f)
             for k,c in coverage.items():print('|',k,'|',c['kind'],'|',c['count'] if c['ok'] else '—','|',file=f)

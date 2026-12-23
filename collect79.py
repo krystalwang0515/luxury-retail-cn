@@ -7,7 +7,7 @@ from urllib.parse import urlsplit, urlencode, unquote
 import cross79, fashion79, special79, watch79, jewels79
 PROVIDERS=(fashion79,special79,watch79,jewels79)
 REGISTRY={k:o for o in PROVIDERS for k in o.SOURCES}
-INDEX={'杰尼亚','汤姆·布朗','巴尔曼','海瑞温斯顿','爱彼','劳力士','江诗丹顿','缪缪','迪奥'}
+INDEX={'瑞克·欧文斯','尚美巴黎','杰尼亚','汤姆·布朗','巴尔曼','海瑞温斯顿','爱彼','劳力士','江诗丹顿','缪缪','迪奥'}
 TYPES=['官网目录','官网店页','索引','图卡','官网零店','商场','行业']
 # Only fetch links set in code, reviewed first-party store URLs, or same-origin pagination.
 def good(s):
@@ -30,6 +30,14 @@ def detailed(k,raw,url,city,project):
         title=' '.join(html.unescape(re.sub('<[^>]+>',' ',title[1])).split())
     if not title or len(title)<4:return []
     if re.search('维修|快闪|临时|美妆|美容|香水|眼镜|已闭店|暂停营业|out of service|closed permanently|access denied|error|not found',title,re.I):return []
+    if k=='布里奥尼' and urlsplit(url).hostname=='www.brioni.com':
+        town,_,mall=url.rstrip('/').split('/')[-1].partition('-')
+        if not mall or not re.fullmatch('[a-z-]+',mall):return []
+        signal=' '.join(mall.split('-'))
+        if (town in title.lower() and signal in read.lower() and re.search(r'\+86[\s\d-]{7,}',read)
+            and re.search(r'(?:street|road|avenue|district|大道|路|区)',read,re.I)):
+            return [dict(name=title[:96],city=city,url=url,address='',channel='官网店页')]
+        return []
     short=project.removeprefix(city)
     tokens=[short,short.replace('购物中心','').replace('广场','')]
     if city in title and any(len(t)>=2 and t in title for t in tokens) and city in read and re.search(r'(路|街|大道|道|巷)\s*\d+|门店地址|店铺地址|营业时间|营业时段',read):
@@ -111,6 +119,7 @@ def collect(m,d):
             s=pool.get(u,post) if mode!='render' else rendered[k]
             if not s:return None
             if mode=='project':return cross79.project_cards(s,u,names)
+            if mode=='backup':return cross79.supplement(s,u)
             if mode=='industry':return cross79.industry(k,s,d['cities'])
             if mode=='detail':
                 if k=='沛纳海':return watch79.parse(k,s,u)
@@ -157,6 +166,7 @@ def collect(m,d):
                 work.append((k,u,'directory',post))
             if hasattr(sv,'post'):
                 for u,form in sv.post(k) or []:work.append((k,u,'directory',form))
+    work+=[('布里奥尼',u,'backup',None) for u in cross79.BRIONI]
     work+=[(k,u,'press',None) for k,u in m.PRESS.items()]
     work+=[('',u,'project',None) for u in cross79.PROJECTS]
     work+=[(k,'https://shop.xbiao.com/'+slug+'/','industry',None) for k,slug in cross79.WATCHES.items() if k in brands]
@@ -197,9 +207,9 @@ def collect(m,d):
         if (retrieved[k].get('官网目录') and k not in {'香奈儿','卡地亚'}) or k in verified_zero:continue
         # A dated schedule across individual brand URLs covers every known store over time.
         candidates=list({r[9].split('#')[0]:(r[2],r[3]) for r in rows[k] if m.sane(r[9]) and
-          urlsplit(r[9]).hostname==urlsplit(b['source']).hostname and r[9].split('#')[0]!=b['source'] and '.pdf' not in r[9].lower()}.items())
+          (urlsplit(r[9]).hostname==urlsplit(b['source']).hostname or (k=='布里奥尼' and urlsplit(r[9]).hostname=='www.brioni.com')) and r[9].split('#')[0]!=b['source'] and '.pdf' not in r[9].lower()}.items())
         if not candidates:continue
-        count=48 if k in {'沛纳海','香奈儿','卡地亚'} else (2 if retrieved[k].get('索引') else 5)
+        count=48 if k in {'布里奥尼','沛纳海','香奈儿','卡地亚'} else (2 if retrieved[k].get('索引') else 5)
         start=(m.now.date().toordinal()*count)%len(candidates)
         for u,cp in (candidates[start:]+candidates[:start])[:count]:
             u=u.replace(' ','%20')
@@ -219,7 +229,10 @@ def collect(m,d):
     missed={k for k in brands if not any(retrieved[k].values()) and k not in verified_zero}
     if missed and not m.OFFLINE and time.monotonic()<pool.cutoff-30:
         pool.cached={key:v for key,v in pool.cached.items() if v.result()}
-        process([job for job in work if job[0] in missed and job[2] not in ('press','render')])
+        # Retry both independent sources and failed mall pages on a partial outage.
+        process([job for job in work+todo if
+            (job[0] in missed and job[2] not in ('press','render')) or
+            (job[2]=='project' and (job[1],str(None)) not in pool.cached)])
         for k in missed:
             for ch,vals in retrieved[k].items():retrieved[k][ch]=distinct(vals)
     assert set(attempted)==set(brands)
