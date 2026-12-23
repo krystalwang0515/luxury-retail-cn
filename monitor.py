@@ -6,7 +6,7 @@ import concurrent.futures, os, sys, re, datetime as dt, json, hashlib, html, sub
 import urllib.parse as U
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
-import adapter_lv, adapter_watch, adapter_more
+import adapter_lv, adapter_watch, adapter_more, collect79
 
 AD = {**adapter_lv.ADAPTERS, **adapter_watch.ADAPTERS, **adapter_more.ADAPTERS}
 AD['阿米里']=AD.pop('AMIRI')
@@ -22,7 +22,8 @@ def gucci(raw):
 AD['古驰']=gucci
 import extra_adapters
 AD.update(extra_adapters.ADAPTERS)
-PARTIAL=adapter_more.PARTIAL | extra_adapters.PARTIAL
+# Restricted feeds can flag differences but never remove a store automatically.
+PARTIAL=adapter_more.PARTIAL | extra_adapters.PARTIAL | frozenset(collect79.REGISTRY)
 PRESS = {
   "深圳湾万象城":"https://www.sina.cn/media/6437667977",
   "静安区政府":"https://www.jingan.gov.cn/rmtzx/003001/media-study.html",
@@ -244,6 +245,11 @@ def change(d,prev,raws,news):
             feed='cn-index' if any(c['name'].startswith('迪奥 ') and c['url'].startswith('https://www.dior.cn/fashion/stores/zh_cn/') for c in cards) else 'store-pages'
             if feeds.get(k)!=feed:before={}
             feeds[k]=feed
+        # Changing locator formats must not turn the entire directory into 'new stores'.
+        if k in collect79.REGISTRY:
+            fmt='provider-'+','.join(sorted({str(U.urlsplit(v.get('origin','')).hostname) for v in cards}))
+            if feeds.get(k)!=fmt:before={}
+            feeds[k]=fmt
         pages={key_card(k,v):v for v in cards if v.get('url') and v.get('name')}
         if not pages or (before and len(pages)<sum(r[2]==0 for r in before.values())*.80) or len(pages)>500:
             stats[k]='目录波动过大'
@@ -264,7 +270,10 @@ def change(d,prev,raws,news):
             fresh=t not in before
             if not fresh and (t not in prev.get('pending',{}) or before[t][2]):continue
             if fresh:log.append([date,k,'目录新列',v['name'][:70],v['url'] if official(v['url'],b['source']) else b['source']])
-            if not m or k in PARTIAL or (k,m) in live|block or (k,m) in auto:continue
+            if not m or (k,m) in live|block or (k,m) in auto:continue
+            # A partial listing may support a positive opening only when a first-party
+            # boutique page and separately dated announcement agree. Absence never closes.
+            if k in PARTIAL and (not v.get('address') or not re.search(r'精品店|旗舰店|专卖店|boutique',v['name'],re.I)):continue
             if not official(v['url'],b['source']) or (k!='古驰' and v['url'].split('#')[0]==b['source'].split('#')[0]):continue
             if k!='古驰' and not re.search(r'精品店|专卖店|旗舰店|boutique|专营店|之家',v['name'],re.I):continue
             first=prev.get('pending',{}).get(t,stamp)
@@ -274,6 +283,7 @@ def change(d,prev,raws,news):
             corroborate=[n for n in news if (n['brand'],n['mall'],n['kind'])==(k,m,'开业')
                 and abs((dt.date.fromisoformat(n['date'])-dt.date.fromisoformat(first[:10])).days)<=30
                 and not official(n['url'],b['source'])]
+            if k in PARTIAL:corroborate=[n for n in corroborate if n.get('day')]
             if not corroborate:continue
             ref=corroborate[0]
             auto[(k,m)]={'brand':k,'mall':m,'url':v['url'],'evidence':ref['url'],'seen':date}
@@ -319,7 +329,7 @@ def loadpage():
 def prior():
     if OFFLINE:return {}
     for retry in range(2):
-        payload=geturl(BASE+'state.json?run='+str(int(now.timestamp()))+str(retry),3000000)
+        payload=geturl(BASE+'state.json?run='+str(int(now.timestamp()))+str(retry),6000000)
         if payload:
             prev=json.loads(payload)
             if prev.get('schema')!=1:raise ValueError('schema change')
@@ -332,13 +342,17 @@ def main():
     head,d,tail=loadpage()
     assert len(d['brands'])==79 and len(d['categories'])==9
     prev=prior()
-    work=[('sources',b['cn'],b['source']) for b in d['brands']]+[('press',k,url) for k,url in PRESS.items()]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
-        results=dict(pool.map(scan,work))
+    observed=collect79.collect(sys.modules[__name__],d)
+    results,coverage=collect79.classify_run(sys.modules[__name__],observed,prev)
+    assert len(coverage)==len(d['brands']) and all(t['attempts'] for t in coverage.values())
     read,news,old=press_data(results,d['brands'],prev,d['cities'])
     evidence=proofs(d,prev,news)
     state=change(d,prev,results,evidence)
     state['evidence']=evidence
+    for k,t in coverage.items():
+        if state['brands'][k]=='目录波动过大':
+            t['alert']='目录条目波动异常，保留上期门店'
+    state['coverage']=coverage
     apply_events(d,prev,state,evidence)
     state.update(time=stamp,schema=1,news=([{k:v for k,v in n.items() if k!='match'} for n in news]+old)[:34],press=read)
     stats=state['brands']
@@ -349,17 +363,27 @@ def main():
     assert len([r for r in live if r[5]=='购物中心及百货'])==len({(r[0],r[2],r[3])for r in live if r[5]=='购物中心及百货'})
     sourceok=sum(v[1]>0 for v in read.values())
     parsed=sum(type(n)==int for n in stats.values())
-    print(stamp,'cards parsed for',parsed,'brands of',len(AD),'parsers.',sourceok,'of',len(read),'press/news pages.',len(live),'stores,',len(news),'news hits,',len(state['deltas']),'directory changes.')
+    print(stamp,'cards parsed for',parsed,'brands of',len(coverage),'parsers.',sourceok,'of',len(read),'press/news pages.',len(live),'stores,',len(news),'news hits,',len(state['deltas']),'directory changes.')
     for b in d['brands']:
         assert b['total']==sum(r[0]==b['cn'] for r in live)
         assert all(r[11:13]==[b['cat'],b['name']] for r in d['rows'] if r[0]==b['cn'])
     assert all(r[9] and sane(r[9]) for r in live)
     assert sum(r[1]=='在列' for r in d['rows'])==len(live)
     previous=sum(type(n)==int for n in prev.get('brands',{}).values())
+    current=sum(x['ok'] for x in coverage.values())
+    failed=[k for k,item in coverage.items() if not item['ok']]
+    print('Brand coverage:',current,'/',len(coverage),'Missing:',','.join(failed) or 'none')
+    # A low-quality poll is never allowed to replace a healthy deployment.
     if not OFFLINE and (parsed<max(15,previous*.60) or sourceok<len(PRESS)*.5):raise RuntimeError('Insufficient evidence. Leaving last successful site live.')
+    if failed:print('::warning::本轮无法取得有效网点信息，保留原数据并在下次检查重试：'+','.join(failed))
     doc=head+'const D='+serial(d)+tail
     status={k:state[k]for k in ('time','news','press','brands','deltas')}
-    status.update(revision=uid(doc+stamp),parsed=parsed,parserCount=len(AD),sources=sourceok,partial=sorted(PARTIAL),manual=d['revision'])
+    status.update(revision=uid(doc+stamp),parsed=parsed,parserCount=len(coverage),sources=sourceok,partial=sorted(PARTIAL),manual=d['revision'],
+                  coverage=coverage,observed=current,missing=failed)
+    # status.brands is retained as the compatibility field for primary feeds only.
+    for k,c in coverage.items():
+        if c['kind']=='官网零店':status['brands'][k]='官网目录未列内地店'
+        elif c['kind'] in ('图卡','商场','行业','官网店页'):status['brands'][k]=c['kind']+'线索'
     doc=doc.replace('let report=null;','let report='+serial(status)+';')
     path=Path('public')
     path.mkdir(exist_ok=True)
@@ -369,7 +393,8 @@ def main():
     if OFFLINE:(Path('seed.json')).write_text(serial(state))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
-            print('## 目录与资讯检查\n\n北京时间',stamp[:16].replace('T',' '),'· 在列',len(live),'家 · 成功提取',parsed,'个品牌目录 · 读到',sourceok,'个资讯入口 · 本轮报道线索',len(news),'条。',file=f)
-            print('仅作线索的目录缺项不会扣减门店。未读出、变动异常或只读出网页的品牌仍需通过公告、行业报道或其他来源核实。',file=f)
-            print('\n未提取店卡的品牌：','、'.join(n for n,v in stats.items() if type(v)!=int),file=f)
+            print('## 门店与公告监测',stamp, file=f)
+            print('本轮有效来源',current,'/',len(coverage),'，含品牌目录和索引',parsed,'，可读资讯源',sourceok,'/',len(read),file=f)
+            print('\n|品牌|本轮主要来源|条目数|\n|---|---|---:|',file=f)
+            for k,c in coverage.items():print('|',k,'|',c['kind'],'|',c['count'] if c['ok'] else '—','|',file=f)
 if __name__=='__main__':main()

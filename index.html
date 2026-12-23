@@ -537,6 +537,31 @@ body:has(#geoDialog[open]){overflow:hidden}
 <body>
 <header><div class="wrap"><div class="title"><svg viewBox="0 0 45 48" fill="none" stroke="#ffd097" stroke-width="2"><path d="M2 43V17L23 4V43H2ZM23 13L43 25V43H23M9 43V21L16 17V43M30 43V25L36 29V43"/></svg><div><h1>中国内地奢侈品牌门店</h1><p>商业地产研究　/　更新日期 <span id="asOf">2026.12.23</span></p></div></div><nav aria-label="切换视图"><button id="homeView" onclick="toView(2)">全国概览</button><button id="brandView" onclick="toView(0)">品牌看板</button><button id="crossView" onclick="toView(1)">城市与集团</button></nav><div id="actions"><button id="print" onclick="window.print()">打印</button><button id="share" onclick="shareLink()">复制链接</button></div></div></header>
 <main><style>
+.cvBox{padding:16px 18px;background:#f6f8fd;border:1px solid #dae4f3;border-radius:10px;color:#425b7b;font-size:.87rem;line-height:1.6}
+.cvHead,.cvTools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cvHead{justify-content:space-between}.cvHead strong{font-size:1rem;color:#112c4f}.cvHead span,.cvBox p,.cvTools span{font-size:.82rem;color:#526a88}
+.cvStat{margin-top:7px;color:#243e61}.cvStat b{color:#2556ba;font-size:1.08rem}.cvBox p{margin:5px 0 9px}
+#sources .cvBox summary{color:#2354ba;font-size:.88rem;margin:0}.cvTools{margin:12px 0}.cvTools select,.cvTools input{width:auto;max-width:100%;padding:6px 11px;font-size:.84rem;min-height:35px;border:1px solid #d0dcec;background:#fff;color:#214269;border-radius:6px}
+.cvScroll{max-height:338px;overflow:auto;overscroll-behavior:contain;background:white;border:1px solid #d6e2f3;border-radius:8px}
+.cvScroll table{width:100%;min-width:674px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:.84rem}
+.cvScroll th,.cvScroll td{padding:8px 11px;text-align:left;vertical-align:middle;line-height:1.45;border-bottom:1px solid #e4ebf5;white-space:normal;overflow-wrap:anywhere;color:#344e70;background:#fff}
+.cvScroll th{position:sticky;top:0;z-index:1;background:#e9f0fa;font-size:.8rem}
+.cvScroll :is(th,td):first-child{width:24%}.cvScroll :is(th,td):nth-child(2){width:145px}.cvScroll :is(th,td):nth-child(3){text-align:right;font-variant-numeric:tabular-nums;width:74px}.cvScroll :is(th,td):last-child{width:62px;text-align:center}
+.cvScroll td a{margin:0}.cvScroll small{display:block;color:#5e7491;font-size:.77rem}.cvScroll tr[hidden]{display:none}.cvScroll p{padding:14px;text-align:center}
+.cvKind{display:inline-block;font-size:.78rem;padding:3px 7px;border-radius:5px;background:#e8f0ff;color:#2a57ad}.cvKind.other{background:#f0ecff;color:#6144a8}.cvKind.failed{background:#fcece8;color:#a53232}
+@media(max-width:620px){.cvBox{padding:12px}.cvHead{gap:2px}.cvTools{gap:6px}.cvTools input{flex:1 1 100%}.cvScroll :is(th,td):first-child{width:140px}.cvScroll :is(th,td){padding:7px}}
+
+@media(max-width:620px){
+ .cvScroll table{min-width:0}
+ .cvScroll :is(th,td):nth-child(4){display:none}
+ .cvScroll :is(th,td):first-child{width:auto}
+ .cvScroll :is(th,td):nth-child(2){width:33%}
+ .cvScroll :is(th,td):nth-child(3){width:49px}
+ .cvScroll :is(th,td):last-child{width:41px}
+ .cvScroll :is(th,td){padding:8px 4px;font-size:12px}
+ .cvKind{font-size:11px;padding:3px 4px}
+ .cvScroll small{font-size:11px}
+}
 .checkStatus{padding:12px 14px;background:#f1f5fb;border-radius:6px;line-height:1.8}
 /* Monthly store activity */
 #monthly{scroll-margin-block-start:18px;--m-open:#0b817e;--m-close:#c84b65;--m-navy:#213f64;--m-gold:#f8e8c9;font-variant-numeric:tabular-nums}
@@ -1220,13 +1245,29 @@ function paintMonthly(){
 function mnExportList(){
  if(mnShown.length)saveCSV([['日期','类型','品牌','英文名','城市','商场或地点','集团','说明','来源','佐证'],...mnShown.map(r=>[r[7],r[1],r[0],r[12],r[2],r[3],r[4],r[8],r[9],r[10]])],'门店变动_'+toPeriod(mnYear,mnPeriod)+'.csv')
 }
+const coverageKinds={'官网目录':'品牌目录','索引':'官网索引','官网店页':'门店详情','图卡':'官网地址图卡','商场':'商场导览','行业':'行业名录','官网零店':'官网未列内地店','未取得':'本轮未读出'};
+function monitorFilter(){
+ const view=$('sourceMode').value,q=$('sourceSearch').value.trim().toLowerCase();
+ let n=0;
+ for(const row of document.querySelectorAll('#sourceRows tr')){
+  row.hidden=!!((view&&row.dataset.mode!==view)||(q&&!row.cells[0].textContent.toLowerCase().includes(q)));
+  if(!row.hidden)n++
+ }
+ $('sourceCount').textContent=n+' 个品牌';
+ $('noSourceRow').hidden=n>0
+}
 function coverageLine(){
- if(!report?.brands)return '';
- const statuses=Object.entries(report.brands),n=statuses.filter(([k,v])=>Number.isInteger(v)).length;
- const pages=statuses.filter(([k,v])=>v==='页面可达').length;
- const partial=statuses.filter(([k,v])=>Number.isInteger(v)&&report.partial?.includes(k)).length;
- const sources=Object.values(report.press||{}),success=sources.filter(v=>v[1]>0).length;
- return '<p class="checkStatus">最近检查　'+esc(report.time.slice(0,16).replace('T',' '))+'（北京时间）<br>'+n+' 个品牌读到门店条目（其中 '+partial+' 个为部分目录或网点索引），'+pages+' 个仅能访问网页，'+(statuses.length-n-pages)+' 个未取得有效结果。公告及资讯入口可读取 '+success+' / '+sources.length+'。<br>本轮检查时间与门店开业日期分列。未能读取的目录沿用此前记录，单个页面下架不计闭店。</p>'
+ if(!report?.coverage)return '';
+ const stamp=esc(report.time.slice(0,16).replace('T',' ')),rows=BR.map(b=>[b,report.coverage[b.cn]||{ok:false,kind:'未取得'}]);
+ const mode=v=>!v.ok?'failed':v.kind==='商场'||v.kind==='行业'?'other':'official';
+ const active=rows.filter(([b,v])=>v.ok).length,aux=rows.filter(([b,v])=>mode(v)==='other').length;
+ const lead='本轮取得有效信息 <b>'+active+' / '+rows.length+'</b> 个品牌';
+ const table=rows.map(([b,v])=>{
+  const m=mode(v),label=coverageKinds[v.kind]||v.kind,summary=v.alert||(!v.ok?(v.reason||'本轮未读出')+(v.lastGood?'，上次有效 '+v.lastGood.slice(0,10):''):v.kind==='官网零店'?'全球目录未列中国内地门店':v.sample||'');
+  const href=v.url||b.source;
+  return '<tr data-mode="'+m+'"><td><strong>'+esc(b.cn)+'</strong><small>'+esc(b.name)+'</small></td><td><span class="cvKind '+m+'">'+esc(label)+'</span></td><td>'+esc(v.count??'—')+'</td><td>'+esc(summary)+'</td><td>'+anchor(href,'查看')+'</td></tr>'
+ }).join('');
+ return '<section class="cvBox"><div class="cvHead"><strong>每日监测</strong><span>'+stamp+'　北京时间</span></div><div class="cvStat">'+lead+'　·　品牌官网 '+(active-aux)+'　·　商场及行业名录补充 '+aux+'　·　本轮未读出 '+(rows.length-active)+'</div><p>公告与资讯来源可读 '+report.sources+' / '+Object.keys(report.press||{}).length+'。条目数按本轮主要来源统计，包含局部门店清单、索引或地址图卡，不能直接作为全国在营门店数。单一页面下架不计闭店。</p><details id="brandCoverage"><summary>查看各品牌监测结果</summary><div class="cvTools"><input id="sourceSearch" aria-label="查找监测品牌" type="search" placeholder="品牌中文名或英文名" oninput="monitorFilter()"><select id="sourceMode" aria-label="监测来源" onchange="monitorFilter()"><option value="">全部来源</option><option value="official">品牌官网</option><option value="other">商场及行业名录</option><option value="failed">本轮未读出</option></select><span id="sourceCount">'+rows.length+' 个品牌</span></div><div class="cvScroll" tabindex="0"><table aria-label="逐品牌监测明细"><thead><tr><th>品牌</th><th>主要来源</th><th>条目数</th><th>示例或说明</th><th>链接</th></tr></thead><tbody id="sourceRows">'+table+'</tbody></table><p id="noSourceRow" hidden>没有符合条件的品牌</p></div></details></section>'
 }
 function sourceNotes(){
  const blocks=[['品牌统计范围',D.audit.map(r=>[r[0],'在列 '+r[1]+' 家',r[4],r[5],r[6]])],['未纳入门店统计的项目',D.screen],['在列门店补充说明',(D.changes||[]).filter(r=>r[2]==='在列').map(r=>[r[0],r[1],r[3],r[4],r[5]])]];
