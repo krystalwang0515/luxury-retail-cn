@@ -1,0 +1,261 @@
+"""Collect public store directories and dated news, build only a read-only Pages site.
+Run 'python3 monitor.py' from repository root. No third-party dependencies.
+"""
+from pathlib import Path
+import concurrent.futures, os, sys, re, datetime as dt, json, hashlib, html, subprocess
+import urllib.parse as U
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
+import adapter_lv, adapter_watch, adapter_more
+
+AD = {**adapter_lv.ADAPTERS, **adapter_watch.ADAPTERS, **adapter_more.ADAPTERS}
+AD['阿米里']=AD.pop('AMIRI')
+AD['维尼耶']=AD.pop('Vhernier')
+def gucci(raw):
+    out=[]
+    for t in json.loads(raw):
+        lines=[v.strip(' ，') for v in t.splitlines() if v.strip()]
+        if len(lines)<3 or re.search(r'香港(?![中东西]?路)|澳[門门](?!路)|[台臺][灣湾]|\+85[23]|\+886|快闪|限时|美妆',t):continue
+        if '临时' in lines[0] and lines[0]!='广州太古汇临时店':continue
+        out.append(dict(name=lines[0],city=lines[2].split('，')[-1],address=lines[1],url='https://www.gucci.cn/zh/store-finder'))
+    return out
+AD['古驰']=gucci
+PRESS = {
+  "深圳湾万象城":"https://www.sina.cn/media/6437667977",
+  "静安区政府":"https://www.jingan.gov.cn/rmtzx/003001/media-study.html",
+  "恒隆地产": "https://www.hanglung.com/zh-cn/media/press-releases",
+  "太古地产": "https://www.swireproperties.com/zh-cn/media/press-releases/",
+  "武汉市商务局": "https://sw.wuhan.gov.cn/xwdt/mtbd/",
+  "赢商网": "https://m.winshang.com/",
+  "华丽志": "https://luxe.co/",
+  "华丽志快讯": "https://news.luxe.co/",
+  "腕表之家": "https://www.xbiao.com/",
+  "观点网": "https://www.guandian.cn/",
+  "广州商业": "https://www.sina.cn/media/2824585607",
+  "长沙IFS": "https://www.sina.cn/media/6180052024",
+  "澎湃时尚": "https://www.thepaper.cn/channel_25951",
+  "时尚COSMO": "https://www.cosmopolitancn.com/",
+  "上海市商务委员会": "https://sww.sh.gov.cn/swdt/",
+  "武汉市政府": "https://www.wuhan.gov.cn/sy/whyw/",
+  "深圳市商务局": "https://commerce.sz.gov.cn/",
+  "中国国贸": "https://www.cwtc.com/",
+  "Google 资讯·开闭店": "https://news.google.com/rss/search?q=(%22%E7%B2%BE%E5%93%81%E5%BA%97%22%20OR%20%22%E6%97%97%E8%88%B0%E5%BA%97%22%20OR%20%22%E5%A5%A2%E4%BE%88%E5%93%81%22)%20(%22%E5%BC%80%E4%B8%9A%22%20OR%20%22%E9%97%AD%E5%BA%97%22%20OR%20%22%E6%92%A4%E5%BA%97%22%20OR%20%22%E5%90%AF%E5%B9%95%22)%20when%3A14d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+  "Google 资讯·撤店": "https://news.google.com/rss/search?q=(%22%E6%92%A4%E5%BA%97%22%20OR%20%22%E6%92%A4%E6%9F%9C%22%20OR%20%22%E5%85%B3%E9%97%AD%E9%97%A8%E5%BA%97%22%20OR%20%22%E9%97%AD%E5%BA%97%22)%20(%22%E4%B8%87%E8%B1%A1%E5%9F%8E%22%20OR%20%22%E5%A4%AA%E5%8F%A4%22%20OR%20%22SKP%22%20OR%20%22%E6%81%92%E9%9A%86%22%20OR%20%22%E5%A5%A2%E4%BE%88%E5%93%81%E7%89%8C%22)%20when%3A14d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+  "Google 资讯·商场": "https://news.google.com/rss/search?q=(%22SKP%22%20OR%20%22%E5%A4%AA%E5%8F%A4%E6%B1%87%22%20OR%20%22%E6%81%92%E9%9A%86%E5%B9%BF%E5%9C%BA%22%20OR%20%22%E4%B8%87%E8%B1%A1%E5%9F%8E%22%20OR%20%22%E5%9B%BD%E9%87%91%E4%B8%AD%E5%BF%83%22)%20(%22%E9%A6%96%E5%BA%97%22%20OR%20%22%E5%BC%80%E4%B8%9A%22%20OR%20%22%E6%97%97%E8%88%B0%E5%BA%97%22)%20when%3A14d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+  "Google 资讯·腕表珠宝": "https://news.google.com/rss/search?q=(%22%E9%AB%98%E7%BA%A7%E7%8F%A0%E5%AE%9D%22%20OR%20%22%E8%85%95%E8%A1%A8%22%20OR%20%22%E5%90%8D%E8%A1%A8%22)%20(%22%E6%96%B0%E5%BA%97%22%20OR%20%22%E9%97%AD%E5%BA%97%22%20OR%20%22%E7%B2%BE%E5%93%81%E5%BA%97%E5%BC%80%E4%B8%9A%22)%20when%3A14d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+}
+BASE='https://krystalwang0515.github.io/luxury-retail-cn/'
+CN=dt.timezone(dt.timedelta(hours=8))
+now=dt.datetime.now(CN).replace(microsecond=0)
+stamp=now.isoformat()
+date=stamp[:10]
+OFFLINE='--offline' in sys.argv
+def serial(v):
+    return json.dumps(v,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c')
+def uid(v):
+    return hashlib.sha256(v.encode('utf8')).hexdigest()[:20]
+def clean(v):
+    return re.sub(r'\s+',' ',html.unescape(re.sub('<[^>]*>',' ',v))).strip()
+def norm(v):
+    return re.sub(r'[\s\u200b\W_]','',U.unquote(v).lower())
+def geturl(url,limit=9500000):
+    # These are curated public sources only. Never load links taken from headlines.
+    if OFFLINE or not url.startswith('https://'):return ''
+    proc=subprocess.run(['curl','-fsSL','--proto','=https','--proto-redir','=https','--max-redirs','4',
+        '--compressed','--connect-timeout','6','--max-time','20','--max-filesize',str(limit),
+        '-A','Mozilla/5.0 (compatible; RetailDirectoryMonitor/1.0; +'+BASE+')',
+        '--',url.split('#')[0]],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=25)
+    if proc.returncode or len(proc.stdout)>limit:return ''
+    raw=proc.stdout
+    return raw.decode('gb18030' if re.search(br'charset\s*=\s*["\x27]?gb',raw[:1800],re.I) else 'utf8',errors='replace')
+def read_html(name,url,kind):
+    if not OFFLINE:return geturl(url)
+    f=Path(kind)/({'阿米里':'AMIRI','维尼耶':'Vhernier'}.get(name,name)+'.html')
+    if not f.is_file():return ''
+    return f.read_text(errors='ignore')
+def sane(u):
+    try:
+        x=U.urlsplit(u)
+        return x.scheme=='https' and '.' in (x.hostname or '') and not x.username and len(u)<1300
+    except ValueError:return False
+def official(u,src):
+    return sane(u) and U.urlsplit(u).hostname==U.urlsplit(src).hostname
+def articles(raw,url):
+    if '<rss' in raw[:500]:
+        for item in ET.fromstring(raw).iter('item'):
+            day=parsedate_to_datetime(item.findtext('pubDate')).astimezone(CN).date().isoformat()
+            yield item.findtext('link'),item.findtext('title'),day
+        return
+    for dest,title in re.findall(r'<a\b[^>]*?\bhref=["\x27]([^"\x27]+)["\x27][^>]*>(.*?)</a>',raw,re.I|re.S):
+        dest=U.urljoin(url,html.unescape(dest)).split('#')[0]
+        if dest.startswith('http://'):dest='https://'+dest[7:]
+        if not sane(dest):continue
+        title=clean(title)
+        if len(title)<9:continue
+        m=re.search(r'(20\d\d)[-./年]?([01]?\d)[-./月]?([0-3]?\d)(?!\d)',title+' '+dest)
+        day=''
+        if m:
+            try:day=dt.date(*map(int,m.groups())).isoformat()
+            except ValueError:pass
+        yield dest,title,day
+BAD=re.compile(r'意向|未签约|公寓|[Aa]pple [Ss]tore|代理门店|FendiCasa|快闪|展览|预告|围挡|拟开|有望|传闻|传出|即将|预计|计划|将于|将迎|暂时|开业在即|装修|改造|调铺|升级|重装|重新开业|试妆|彩妆|香氛|美妆|香水|眼镜|发布会|贵宾室|coffee|化妆品|快閃|限时|限時|澳门|香港|台湾|temporary|renovat|pop.up|coming soon|permanently closed',re.I)
+OPEN=re.compile('正式开业|正式启幕|正式揭幕|盛大开业|开门迎客|已开业|开业|新开|开设|揭幕|落户|进驻|open[s ]',re.I)
+CLOSE=re.compile('撤场|撤出|撤店|闭店|关店|终止营业|停止营业|结束营业|关闭|撤柜|停业|clos(?:ed|es|ing)',re.I)
+def names_for(b):
+    names=[b['cn'],b['name']]+{'路易威登':['LV'],'迪奥':['Dior'],'圣罗兰':['YSL'],'积家':['Jaeger-LeCoultre'],'乔治阿玛尼':['Giorgio Armani'],'江诗丹顿':['Vacheron Constantin'],'布内罗古奇拉利':['Brunello Cucinelli'],'蒂芙尼':['Tiffany'],'万国表':['IWC'],'宝格丽':['Bulgari','Bvlgari']}.get(b['cn'],[])
+    return re.compile('|'.join(r'(?<![a-z])'+re.escape(n)+r'(?![a-z])' if re.search('[a-z]',n,re.I) else re.escape(n) for n in names),re.I)
+def scan(item):
+    typ,k,u=item
+    try:
+        raw=Path('official-cn.json').read_text() if k=='古驰' and Path('official-cn.json').exists() else read_html('googleNews' if OFFLINE and k=='Google 资讯·开闭店' else k,u,typ)
+        if not raw or re.search(r'<title[^>]*>[^<]{0,50}(Access Denied|Forbidden|Just a moment|403|Please Verify|CAPTCHA|安全验证|Page Not Found)',raw,re.I):return k,None
+        if typ=='press':
+            links=list(articles(raw,u))
+            return k, links if links else None
+        if k not in AD:return k,'page' if len(raw)>3000 else None
+        cards=AD[k](raw)
+        return k,cards or None
+    except Exception as err:
+        print('unreadable',k,type(err).__name__)
+        return k,None
+def key_card(k,v):
+    # Some lists use the same canonical link for the whole region.
+    return uid(k+'|'+norm(v['name'])+'|'+norm(v['city'])+'|'+norm(v['url'].split('#')[0]))
+def mall_of(v,malls):
+    raw=norm(v['name']+' '+v['address']+' '+v['city'])
+    if BAD.search(raw) or re.search(r'机场|免税|奥特莱斯|outlet|dutyfree|airport|corner|专柜|专修|维修中心|折扣',raw,re.I):return ''
+    hits=[m for m in malls if len(norm(m))>=4 and norm(m) in raw]
+    if len(hits)!=1:return ''
+    return hits[0]
+def change(d,prev,raws,news):
+    old=prev.get('catalog',{})
+    base={}; log=[]; stats={}; pending={}; source={}
+    live={(r[0],r[3]) for r in d['rows'] if r[1]=='在列'}
+    block={(r[0],r[3]) for r in d['rows'] if r[1]=='闭店'}|{(r[0],r[2]) for r in d['screen']}
+    malls={r[3]:(r[2],r[4])for r in d['rows'] if r[5]=='购物中心及百货'}
+    brands={r['cn']:r for r in d['brands']}
+    # Published events override earlier directory additions.
+    auto={(x['brand'],x['mall']):x for x in prev.get('auto',[]) if x['brand'] in brands and x['mall'] in malls and (x['brand'],x['mall']) not in live|block and official(x['url'],brands[x['brand']]['source'])}
+    for k,b in brands.items():
+        cards=raws.get(k)
+        before=old.get(k,{})
+        base[k]=before
+        if not isinstance(cards,list):
+            stats[k]='页面可达' if cards=='page' else '本轮未读出'
+            continue
+        pages={key_card(k,v):v for v in cards if v.get('url') and v.get('name')}
+        if not pages or (before and len(pages)<sum(r[2]==0 for r in before.values())*.80) or len(pages)>500:
+            stats[k]='目录波动过大'
+            continue
+        stats[k]=len(pages)
+        base[k]={t:before.get(t) or [stamp,v['name'][:70],0] for t,v in pages.items()}
+        for t,hist in before.items():
+            if t not in pages:
+                # A missing card is never treated as evidence of closure.
+                if hist[2]<36:base[k][t]=[hist[0],hist[1],hist[2]+1]
+                if hist[2]==1 and k not in adapter_more.PARTIAL:log.append([date,k,'目录缺项',hist[1],b['source']])
+        for t,v in pages.items():
+            if not before:continue
+            if t in before and before[t][2]>0:base[k][t]=[stamp,v['name'][:70],0]
+            fresh=t not in before
+            if not fresh and t not in prev.get('pending',{}):continue
+            if fresh:log.append([date,k,'目录新列',v['name'][:70],v['url'] if official(v['url'],b['source']) else b['source']])
+            m=mall_of(v,malls)
+            if not m or (k,m) in live|block or (k,m) in auto:continue
+            if not official(v['url'],b['source']) or (k!='古驰' and v['url'].split('#')[0]==b['source'].split('#')[0]):continue
+            if k!='古驰' and not re.search(r'精品店|专卖店|旗舰店|boutique|专营店|之家',v['name'],re.I):continue
+            first=prev.get('pending',{}).get(t,stamp)
+            pending[t]=first
+            if fresh or (now-dt.datetime.fromisoformat(first)).total_seconds()<1800:continue
+            # Require a named project plus a second, independent announcement of opening.
+            corroborate=[n for n in news if n['date'] and k in n['brands'] and norm(m) in norm(n['match']) and n['kind']=='开业' and not BAD.search(n['match']) and not CLOSE.search(n['match']) and not n['source'].startswith('Google') and len(n['brands'])==1]
+            if not corroborate:continue
+            ref=corroborate[0]
+            auto[(k,m)]={'brand':k,'mall':m,'url':v['url'],'evidence':ref['url'],'seen':date}
+            del pending[t]
+    for t,first in prev.get('pending',{}).items():
+        if any(t in base[k] and (type(stats[k])!=int) for k in base):pending[t]=first
+    for (k,m),v in auto.items():
+        if not sane(v.get('evidence','')):raise ValueError('bad evidence')
+        city,group=malls[m]
+        b=brands[k]
+        d['rows'].append([k,'在列',city,m,group,'购物中心及百货',None,None,b['product'],v['url'],v['evidence'],b['cat'],b['name'],'sync-'+uid(k+'|'+m),'官网与开业披露 · '+v['seen']+' 收录'])
+        b['total']+=1
+        for r in d['audit']:
+            if r[0]==k:r[1]+=1
+        d['changes'].insert(0,[k,m,'在列',v['seen']+' 官网和开业信息交叉确认，开业日另核。',v['url'],v['evidence']])
+    return dict(catalog=base,pending=pending,auto=list(auto.values()),brands=stats,deltas=(log+prev.get('deltas',[]))[:80])
+
+def press_data(results,brands,prev,cities):
+    names={b['cn']:names_for(b) for b in brands}
+    cur={}; read={}
+    for k,src in PRESS.items():
+        links=results.get(k)
+        read[k]=[src,len(links or [])]
+        for dest,text,day in links or []:
+            if not sane(dest) or not text:continue
+            if day and (day>date or day<(now-dt.timedelta(days=45)).date().isoformat()):continue
+            text=text.replace('\u200b','').strip()
+            if BAD.search(text) or not (CLOSE.search(text) or OPEN.search(text)):continue
+            related=[n for n,p in names.items() if p.search(text)]
+            if not related or not re.search('店|柜|铺|万象城|广场|太古|SKP|入驻|精品|mall|boutique',text,re.I):continue
+            topic='闭店' if CLOSE.search(text) else '开业'
+            if len(text)>600 or not any(c in text for c in cities+['内地','中国大陆','中国首店','中国首家','三里屯','太古汇']):continue
+            cur[dest]=dict(source=k,url=dest,date=day,seen=date,kind=topic,brands=related,match=text,cities=[c for c in cities if c in text][:4])
+    news=sorted(cur.values(),key=lambda n:n['date'],reverse=True)
+    old=[x for x in prev.get('news',[]) if x['url'] not in cur and x['seen']>=(now-dt.timedelta(days=14)).date().isoformat()]
+    return read,news,old
+
+def loadpage():
+    page=Path('index.html').read_text()
+    head,rem=page.split('const D=',1)
+    d,i=json.JSONDecoder().raw_decode(rem)
+    return head,d,rem[i:]
+def prior():
+    if OFFLINE:return {}
+    for retry in range(2):
+        payload=geturl(BASE+'state.json?run='+str(int(now.timestamp()))+str(retry),3000000)
+        if payload:
+            prev=json.loads(payload)
+            if prev.get('schema')!=1:raise ValueError('schema change')
+            return prev
+    if Path('seed.json').exists():
+        seed=json.loads(Path('seed.json').read_text())
+        if abs((now-dt.datetime.fromisoformat(seed['time'])).total_seconds())<36*3600:return seed
+    raise RuntimeError('Previous public state unavailable. Keeping the last good deployment.')
+def main():
+    head,d,tail=loadpage()
+    assert len(d['brands'])==79 and len(d['categories'])==9
+    prev=prior()
+    work=[('sources',b['cn'],b['source']) for b in d['brands']]+[('press',k,url) for k,url in PRESS.items()]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
+        results=dict(pool.map(scan,work))
+    read,news,old=press_data(results,d['brands'],prev,d['cities'])
+    state=change(d,prev,results,news)
+    state.update(time=stamp,schema=1,news=([{k:v for k,v in n.items() if k!='match'} for n in news]+old)[:34],press=read)
+    stats=state['brands']
+    live=[r for r in d['rows'] if r[1]=='在列']
+    assert len(live)==sum(b['total'] for b in d['brands'])
+    assert all(r[11] in d['categories']for r in d['rows'])
+    assert len(d['rows'])==len({r[13] for r in d['rows']})
+    assert len([r for r in live if r[5]=='购物中心及百货'])==len({(r[0],r[2],r[3])for r in live if r[5]=='购物中心及百货'})
+    sourceok=sum(v[1]>0 for v in read.values())
+    parsed=sum(type(n)==int for n in stats.values())
+    print(stamp,'cards parsed for',parsed,'brands of',len(AD),'parsers.',sourceok,'of',len(read),'press/news pages.',len(live),'stores,',len(news),'news hits,',len(state['deltas']),'directory changes.')
+    if not OFFLINE and (not parsed or not sourceok):raise RuntimeError('Insufficient evidence. Leaving last successful site live.')
+    doc=head+'const D='+serial(d)+tail
+    status={k:state[k]for k in ('time','news','press','brands','deltas')}
+    status.update(revision=uid(doc),parsed=parsed,parserCount=len(AD),sources=sourceok,partial=sorted(adapter_more.PARTIAL),manual=d['revision'])
+    doc=doc.replace('let report=null;','let report='+serial(status)+';')
+    path=Path('public')
+    path.mkdir(exist_ok=True)
+    (path/'index.html').write_text(doc)
+    (path/'status.json').write_text(serial(status))
+    (path/'state.json').write_text(serial(state))
+    if OFFLINE:(Path('seed.json')).write_text(serial(state))
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+            print('## 采集结果\n\n北京时间',stamp[:16].replace('T',' '),'· 在列',len(live),'家 · 成功提取',parsed,'个品牌目录 · 读到',sourceok,'个资讯入口 · 本轮报道线索',len(news),'条。',file=f)
+            print('仅作线索的目录缺项不会扣减门店。未读出、变动异常或只读出网页的品牌仍需通过公告、行业报道或人工检索核实。',file=f)
+            print('\n未提取店卡的品牌：','、'.join(n for n,v in stats.items() if type(v)!=int),file=f)
+if __name__=='__main__':main()
