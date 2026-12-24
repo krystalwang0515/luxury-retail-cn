@@ -3,6 +3,7 @@ Run 'python3 monitor.py' from repository root. No third-party dependencies.
 """
 from pathlib import Path
 import concurrent.futures, os, sys, re, datetime as dt, json, hashlib, html, subprocess
+import time
 import urllib.parse as U
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
@@ -301,11 +302,11 @@ def change(d,prev,raws,news):
         d['changes'].insert(0,[k,m,'在列',v['seen']+' 官网和开业信息交叉确认，开业日另核。',v['url'],v['evidence']])
     return dict(catalog=base,pending=pending,feedTypes=feeds,matched=matched,auto=list(auto.values()),brands=stats,deltas=(log+prev.get('deltas',[]))[:80])
 
-def targeted(brands):
+def targeted(brands,group_size=6):
     """Search in small bilingual groups. A successful response can have zero articles."""
     by={}
-    for offset in range(0,len(brands),6):
-        chunk=brands[offset:offset+6]
+    for offset in range(0,len(brands),group_size):
+        chunk=brands[offset:offset+group_size]
         tokens=[word for b in chunk for word in (b['cn'],b['name'])]
         q='('+' OR '.join('"'+s+'"' for s in tokens)+') (开业 OR 闭店 OR 撤店 OR 关店 OR 新店 OR 旗舰店 OR 精品店 OR 入驻) when:30d'
         url='https://news.google.com/rss/search?'+U.urlencode(dict(q=q,hl='zh-CN',gl='CN',ceid='CN:zh-Hans'))
@@ -324,16 +325,27 @@ def query_news(brands):
     result=[]; polled=[]
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         pending=list(groups)
-        for wave in range(2):
+        deadline=time.monotonic()+120
+        # Stagger retries and split only missing bilingual groups. Empty RSS
+        # results are distinct from network/parse failures.
+        for wave in range(3):
+            if wave:
+                if time.monotonic()>=deadline:break
+                time.sleep(1 if wave==1 else 3)
+                if wave==2:
+                    missing={cn for u in pending for cn in groups[u]}
+                    groups=targeted([b for b in brands if b['cn'] in missing],3)
+                    pending=list(groups)
             retry=[]
-            for u,rows in zip(pending,pool.map(get_news,pending)):
+            for u,rows in zip(pending,pool.map(lambda url: get_news(url) if time.monotonic()<deadline else None,pending)):
                 if rows is None:
                     retry.append(u)
                     continue
                 result.extend(rows)
                 polled.extend(groups[u])
-            if not retry or len(retry)>6:break
+            if not retry:break
             pending=retry
+            print('Retry brand news groups:',len(pending),'after attempt',wave+1,flush=True)
     return result,polled
 
 # A brand and a retail action must occur in the same news item. Do not match
@@ -384,17 +396,88 @@ def prior():
             prev=json.loads(payload)
             if prev.get('schema')!=1:raise ValueError('schema change')
             return prev
-    if Path('seed.json').exists():
+    if '--cloud' not in sys.argv and Path('seed.json').exists():
         seed=json.loads(Path('seed.json').read_text())
         if abs((now-dt.datetime.fromisoformat(seed['time'])).total_seconds())<36*3600:return seed
     raise RuntimeError('Previous public state unavailable. Keeping the last good deployment.')
+def output(key,value):
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'],'a') as f:print(key+'='+value,file=f)
+
+def complete_today(report,brands,at):
+    """A successful read of an empty news feed is valid; a failed query is not."""
+    try:
+        observed_at=dt.datetime.fromisoformat(report['time'])
+        cv=report['coverage']
+        return (observed_at.tzinfo is not None and observed_at.astimezone(CN).date()==at.astimezone(CN).date()
+                and observed_at<=at+dt.timedelta(minutes=2)
+                and re.fullmatch('[0-9a-f]{20}',report['revision']) is not None
+                and set(cv)==brands and len(brands)==79
+                and report['observed']==report['queryCoverage']==len(brands) and report['missing']==[]
+                and all(x['ok'] and x['newsChecked'] and x['checked']==report['time'] and x['attempts']>0
+                        for x in cv.values()))
+    except (TypeError,AttributeError,KeyError,ValueError):return False
+
+def published_report():
+    for attempt in range(3):
+        try:
+            s=json.loads(geturl(BASE+'status.json?check='+str(time.time_ns()),1500000))
+            if isinstance(s,dict) and s.get('time') and isinstance(s.get('coverage'),dict):return s
+        except (ValueError,subprocess.SubprocessError):pass
+        if attempt<2:time.sleep(2)
+    raise RuntimeError('Cannot verify published status. Leave the last release live and retry in the next slot.')
+
+def check_day():
+    names={b['cn']for b in loadpage()[1]['brands']}
+    prior_report=published_report()
+    done=complete_today(prior_report,names,now)
+    check_only=os.getenv('VERIFY_ONLY','').lower()=='true'
+    due=not done or check_only
+    message=('仅验证，不发布' if check_only else
+             ('今日已完整发布，跳过抓取与部署' if done else '开始今日更新'))
+    print(stamp,message,'last release',prior_report['time'],flush=True)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:print('北京时间',stamp,message,'。最近发布',prior_report['time'],file=f)
+    output('due','true' if due else 'false')
+
+def browser_directories():
+    # GitHub uses a fresh checkout on each attempt. No previous browser files may be reused.
+    if any(Path(s+'.json').exists() for s in ('official-cn','fashion79','special79','jewels79')):
+        raise RuntimeError('Stale browser output found. Run in a clean workspace.')
+    try:
+        child=subprocess.run(['node','render.cjs'],timeout=140)
+        if child.returncode:print('::warning::Browser collection incomplete; testing independent sources.')
+    except (OSError,subprocess.TimeoutExpired):
+        print('::warning::Browser collection unavailable; testing independent sources.')
+
+def verify_pages(revision):
+    if not re.fullmatch('[0-9a-f]{20}',revision):raise ValueError('Invalid revision')
+    names={b['cn'] for b in loadpage()[1]['brands']}
+    for delay in (0,4,8,12,18):
+        time.sleep(delay)
+        try:
+            status=published_report()
+            if status.get('revision')!=revision or not complete_today(status,names,now):continue
+            body=geturl(BASE+'?rev='+revision+'&check='+str(time.time_ns()),5500000)
+            inline=json.JSONDecoder().raw_decode(body.split('let report=',1)[1])[0]
+            state=json.loads(geturl(BASE+'state.json?check='+str(time.time_ns()),6000000))
+            if (inline==status and state['time']==status['time'] and state['coverage']==status['coverage']):
+                print('Verified published HTML, state and status',revision,status['time'])
+                return
+        except (RuntimeError,ValueError,IndexError,KeyError,subprocess.SubprocessError):pass
+    raise RuntimeError('Pages content has not converged to the expected revision.')
+
 def main():
     head,d,tail=loadpage()
     assert len(d['brands'])==79 and len(d['categories'])==9
     prev=prior()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as bg:
+    cloud='--cloud' in sys.argv
+    if cloud and OFFLINE:raise ValueError('Cloud collection requires live sources.')
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as bg:
+        render=bg.submit(browser_directories) if cloud else None
         lookup=bg.submit(query_news,d['brands'])
-        observed=collect79.collect(sys.modules[__name__],d)
+        if cloud:observed=collect79.collect(sys.modules[__name__],d,render)
+        else:observed=collect79.collect(sys.modules[__name__],d)
         articles_found,polled=lookup.result()
     results,coverage=collect79.classify_run(sys.modules[__name__],observed,prev)
     assert len(coverage)==len(d['brands']) and all(t['attempts'] for t in coverage.values())
@@ -438,6 +521,10 @@ def main():
                 print('## 未发布 · 有效来源',current,'/',len(coverage),file=f)
                 print(stamp,details,file=f)
         raise RuntimeError('Incomplete brand coverage after retries; last successful deployment retained.')
+    if cloud and set(coverage)!=set(polled):
+        missing_news=sorted(set(coverage)-set(polled))
+        print('::error::品牌资讯查询未完整返回，保留此前版本。'+'、'.join(missing_news))
+        raise RuntimeError('Incomplete brand-specific news lookup')
     # A low-quality poll is never allowed to replace a healthy deployment.
     if not OFFLINE and (parsed<max(15,previous*.60) or sourceok<len(PRESS)*.5):raise RuntimeError('Insufficient evidence. Leaving last successful site live.')
     doc=head+'const D='+serial(d)+tail
@@ -454,6 +541,11 @@ def main():
     (path/'index.html').write_text(doc)
     (path/'status.json').write_text(serial(status))
     (path/'state.json').write_text(serial(state))
+    if cloud:
+        if not complete_today(status,{b['cn'] for b in d['brands']},now):
+            raise RuntimeError('Malformed daily snapshot')
+        if dt.datetime.now(CN).date()!=now.date():raise RuntimeError('Day rolled over. Retry in the next slot.')
+        output('revision',status['revision'])
     if OFFLINE:(Path('seed.json')).write_text(serial(state))
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
@@ -462,4 +554,7 @@ def main():
             print('本轮有效来源',current,'/',len(coverage),'，含品牌目录和索引',parsed,'，可读资讯源',sourceok,'/',len(read),file=f)
             print('\n|品牌|本轮主要来源|条目数|\n|---|---|---:|',file=f)
             for k,c in coverage.items():print('|',k,'|',c['kind'],'|',c['count'] if c['ok'] else '—','|',file=f)
-if __name__=='__main__':main()
+if __name__=='__main__':
+    if '--check-day' in sys.argv:check_day()
+    elif '--verify-pages' in sys.argv:verify_pages(os.environ['EXPECTED_REVISION'])
+    else:main()

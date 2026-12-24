@@ -83,7 +83,7 @@ class Fetch:
         except Exception as e:print('Directory unavailable',host,type(e).__name__,flush=True)
         finally:future.set_result(content)
         return content
-def collect(m,d):
+def collect(m,d,render_job=None):
     pool=Fetch(m)
     brands={b['cn']:b for b in d['brands']}
     if set(brands)!=(set(REGISTRY)|set(m.AD)):raise RuntimeError('Every sample brand requires a locator provider')
@@ -95,11 +95,15 @@ def collect(m,d):
     verified_zero={}
     press={}
     rendered={}
-    for name in ['fashion79','special79','jewels79']:
-        path=Path(name+'.json')
-        if path.exists():
-            try:rendered.update(json.loads(path.read_text()))
-            except (ValueError,OSError):print('Incomplete rendering',name)
+    def load_rendered():
+        for name in ('fashion79','special79','jewels79'):
+            path=Path(name+'.json')
+            if path.exists():
+                try:
+                    snap=json.loads(path.read_text())
+                    if isinstance(snap,dict):rendered.update(snap)
+                except (ValueError,OSError):print('Incomplete rendering',name)
+    if render_job is None:load_rendered()
     def execute(fn,items):
         # Distribute work across hosts before opening concurrent connections.
         bins=collections.defaultdict(list)
@@ -178,7 +182,7 @@ def collect(m,d):
         if k in m.AD:work.append((k,b['source'],'legacy',None))
         if k in REGISTRY:
             sv=REGISTRY[k]
-            if k in rendered:work.append((k,sv.SOURCES[k][0],'render',None))
+            if k in rendered or render_job is not None:work.append((k,sv.SOURCES[k][0],'render',None))
             for u in sv.SOURCES[k]:
                 post=sv.post_request(k,u) if hasattr(sv,'post_request') else None
                 if k in m.AD and u==b['source']:continue
@@ -189,8 +193,11 @@ def collect(m,d):
     work+=[(k,u,'press',None) for k,u in m.PRESS.items()]
     work+=[('',u,'project',None) for u in cross79.PROJECTS]
     work+=[(k,'https://shop.xbiao.com/'+slug+'/','industry',None) for k,slug in cross79.WATCHES.items() if k in brands]
-    def process(batch):
-        for (k,u,mode,post),res in execute(get_one,batch):
+    def process(batch,preloaded=None):
+        cached=preloaded or {}
+        def read_once(job):
+            return cached.pop(id(job)) if id(job) in cached else get_one(job)
+        for (k,u,mode,post),res in execute(read_once,batch):
             if mode=='press':
                 press[k]=res
                 continue
@@ -210,7 +217,34 @@ def collect(m,d):
             if k=='欧米茄' and retrieved[k].get('官网目录'):continue
             if k in ('积家','罗杰杜彼') and retrieved[k].get('官网目录'):continue
             accept(k,res,kind,u)
-    process(work)
+    def details(k,b):
+        # A dated schedule across individual brand URLs covers every known store over time.
+        candidates=list({r[9].split('#')[0]:(r[2],r[3]) for r in rows[k] if m.sane(r[9]) and
+          (urlsplit(r[9]).hostname==urlsplit(b['source']).hostname or (k=='布里奥尼' and urlsplit(r[9]).hostname=='www.brioni.com')) and r[9].split('#')[0]!=b['source'] and '.pdf' not in r[9].lower()}.items())
+        if not candidates:return
+        count=48 if k in {'布里奥尼','沛纳海','香奈儿','卡地亚'} else (2 if retrieved[k].get('索引') else 5)
+        start=(m.now.date().toordinal()*count)%len(candidates)
+        for u,cp in (candidates[start:]+candidates[:start])[:count]:
+            u=u.replace(' ','%20')
+            yield u,cp
+    # Fetch static pages in parallel with Chromium. Merge only after rendering
+    # finishes, in the original priority order (especially Omega's full list).
+    preloaded={}
+    if render_job is not None:
+        static=[j for j in work if j[2]!='render' and
+                not (j[2]=='legacy' and j[0] in ('古驰','布里奥尼'))]
+        # These two brands always use individual stores. Prefetch exactly the
+        # same URLs in the shared, host-limited cache while directories load.
+        warm=[u for k in ('香奈儿','卡地亚') for u,cp in details(k,brands[k])]
+        with cf.ThreadPoolExecutor(max_workers=4) as warmer:
+            tickets=[warmer.submit(pool.get,u) for u in warm]
+            preloaded={id(job):cards for job,cards in execute(get_one,static)}
+            for ticket in tickets:ticket.result()
+        print('Static checks completed:',len(static),'requests',flush=True)
+        render_job.result()
+        load_rendered()
+        work=[job for job in work if job[2]!='render' or job[0] in rendered]
+    process(work,preloaded)
     # Retry failures independently. A second, different city listing is preferable to an empty result.
     repeats=[]
     for k,values in retrieved.items():
@@ -224,14 +258,7 @@ def collect(m,d):
     todo=[]
     for k,b in brands.items():
         if (retrieved[k].get('官网目录') and k not in {'香奈儿','卡地亚'}) or k in verified_zero:continue
-        # A dated schedule across individual brand URLs covers every known store over time.
-        candidates=list({r[9].split('#')[0]:(r[2],r[3]) for r in rows[k] if m.sane(r[9]) and
-          (urlsplit(r[9]).hostname==urlsplit(b['source']).hostname or (k=='布里奥尼' and urlsplit(r[9]).hostname=='www.brioni.com')) and r[9].split('#')[0]!=b['source'] and '.pdf' not in r[9].lower()}.items())
-        if not candidates:continue
-        count=48 if k in {'布里奥尼','沛纳海','香奈儿','卡地亚'} else (2 if retrieved[k].get('索引') else 5)
-        start=(m.now.date().toordinal()*count)%len(candidates)
-        for u,cp in (candidates[start:]+candidates[:start])[:count]:
-            u=u.replace(' ','%20')
+        for u,cp in details(k,b):
             detail_map[k,u]=cp
             todo.append((k,u,'detail',None))
     process(todo)
