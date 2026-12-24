@@ -1,7 +1,15 @@
 name: Store directory and news monitor
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: 'Run the full check without publishing'
+        required: false
+        type: boolean
+        default: true
   schedule:
+    # Beijing 02:37 first, then 06:37, 09:17, 12:37, 18:37 only if still due.
+    - cron: '37 18,22,4,10 * * *'
     - cron: '17 1 * * *'
 
 permissions:
@@ -13,25 +21,37 @@ concurrency:
 
 jobs:
   collect:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      revision: ${{ steps.poll.outputs.revision }}
+      publish: ${{ steps.guard.outputs.due == 'true' && inputs.verify_only != true }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Read the JavaScript store locator
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.56.1
-          node render.cjs
-      - name: Read official directories, announcements and news
-        run: python3 monitor.py
+          ref: main
+      - name: Check the Beijing date and full coverage on Pages
+        id: guard
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_only || false }}
+        run: python3 monitor.py --check-day
+      - name: Install the pinned browser client
+        if: steps.guard.outputs.due == 'true'
+        timeout-minutes: 1
+        run: npm install --ignore-scripts --no-audit --no-fund --no-save --fetch-retries=1 playwright-core@1.56.1
+      - name: Check stores, brand news and dynamic directories in parallel
+        id: poll
+        if: steps.guard.outputs.due == 'true'
+        run: python3 -u monitor.py --cloud
       - uses: actions/upload-pages-artifact@v4
+        if: steps.guard.outputs.due == 'true' && inputs.verify_only != true && steps.poll.outputs.revision != ''
         with:
           path: public
   publish:
     needs: collect
+    if: needs.collect.outputs.publish == 'true' && needs.collect.outputs.revision != ''
     permissions:
       pages: write
       id-token: write
@@ -44,3 +64,17 @@ jobs:
       - name: Deploy verified snapshot and status
         id: deploy
         uses: actions/deploy-pages@v4
+  verify:
+    needs: [collect, publish]
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: main
+      - name: Compare published HTML, coverage and store state
+        env:
+          EXPECTED_REVISION: ${{ needs.collect.outputs.revision }}
+        run: python3 monitor.py --verify-pages
